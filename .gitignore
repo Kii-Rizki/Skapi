@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.open-next/
+.wrangler/
+.worker-next/
+out/
+coverage/
+playwright-report/
+test-results/
+.env
+.env*.local
+.dev.vars
+*.tsbuildinfo
+next-env.d.ts
