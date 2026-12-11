@@ -2,7 +2,14 @@ export type KategoriSkpi = "wajib" | "pilihan";
 
 export type JenjangStudi = "S1" | "D3";
 
-export type TrustStatus = "simulation" | "pending" | "verified" | "rejected";
+export type TrustStatus =
+  | "draft"
+  | "simulation"
+  | "pending"
+  | "verified"
+  | "rejected";
+
+export type AcademicTerm = `${number}-ganjil` | `${number}-genap`;
 
 export type PredikatSkk = "Kurang" | "Cukup" | "Baik" | "Sangat Baik";
 
@@ -66,6 +73,11 @@ export interface StudentSkkSummary {
   leaderboardTotal: number;
   verifiedTotal: number;
   pendingHalfTotal: number;
+  rawPendingHalfTotal: number;
+  effectivePendingLeaderboardTotal: number;
+  pendingPointsCapped: number;
+  isPendingBlocked: boolean;
+  draftCount: number;
   pendingFullPotential: number;
   simulationTotal: number;
   currentSemesterLeaderboardTotal: number;

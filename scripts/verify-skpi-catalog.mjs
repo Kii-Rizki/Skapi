@@ -112,7 +112,8 @@ try {
   const statuses = ["verified", "pending", "simulation", "rejected"];
   const allItems = domain.ALL_CATALOG_ITEMS;
   const entries = [];
-  let expectedLeaderboardTotal = 0;
+  let expectedVerifiedTotal = 0;
+  let expectedRawPendingHalfTotal = 0;
   let expectedSimulationTotal = 0;
 
   for (let i = 0; i < 1000; i++) {
@@ -124,15 +125,22 @@ try {
       semesterIndex: (i % 8) + 1,
     });
     if (status === "verified") {
-      expectedLeaderboardTotal += item.bobot;
+      expectedVerifiedTotal += item.bobot;
       expectedSimulationTotal += item.bobot;
     } else if (status === "pending") {
-      expectedLeaderboardTotal += Math.floor(item.bobot * 0.5);
+      expectedRawPendingHalfTotal += Math.floor(item.bobot * 0.5);
       expectedSimulationTotal += item.bobot;
     } else if (status === "simulation") {
       expectedSimulationTotal += item.bobot;
     }
   }
+
+  const expectedLeaderboardTotal =
+    expectedVerifiedTotal +
+    Math.min(
+      expectedRawPendingHalfTotal,
+      domain.MAX_ACTIVE_PENDING_LEADERBOARD_POINTS,
+    );
 
   const timesMs = [];
   let errors = 0;

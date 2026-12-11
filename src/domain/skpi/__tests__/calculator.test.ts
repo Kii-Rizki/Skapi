@@ -16,13 +16,25 @@ import {
   searchCatalog,
 } from "../catalog";
 import {
+  MAX_ACTIVE_PENDING_LEADERBOARD_POINTS,
+  REJECTION_PENALTY_THRESHOLD,
+  academicTermDistance,
   calculateLeaderboardPoints,
   calculateSimulationPoints,
   getGraduationPredikat,
   getSemesterPredikat,
   isExpiredForOfficialClaim,
+  isValidAcademicTerm,
   summarizeStudentSkk,
 } from "../calculator";
+import {
+  PRODI_BY_CODE,
+  USK_FACULTIES,
+  USK_PRODI_LIST,
+  getProdiByCode,
+  listProdiByFaculty,
+  searchProdi,
+} from "../prodi";
 import type { SkkActivityInput } from "../types";
 
 describe("SKPI catalog", () => {
@@ -262,5 +274,156 @@ describe("SKK calculation engine", () => {
 
     expect(median).toBeLessThan(50);
     expect(max).toBeLessThan(50);
+  });
+
+  it("handles draft status as 0 points and excludes drafts from wajib and expiry tracking", () => {
+    const summary = summarizeStudentSkk(
+      [
+        { catalogKey: buildWajibKey(1), status: "draft", semesterIndex: 1 },
+        { catalogKey: buildWajibKey(2), status: "verified", semesterIndex: 5 },
+      ],
+      { jenjang: "S1", currentSemesterIndex: 5 },
+    );
+
+    expect(summary.draftCount).toBe(1);
+    expect(summary.verifiedTotal).toBe(10);
+    expect(summary.leaderboardTotal).toBe(10);
+    expect(summary.simulationTotal).toBe(10);
+    expect(summary.missingWajibKeys).toEqual(["wajib:1", "wajib:3"]);
+    expect(summary.expiredOfficialEntryKeys).toEqual([]);
+    expect(calculateLeaderboardPoints(120, "draft")).toBe(0);
+    expect(calculateSimulationPoints(120, "draft")).toBe(0);
+  });
+
+  it("caps active pending leaderboard points at 150 across overall and current semester totals", () => {
+    const ketuaInt = "pilihan:1:1:1:1"; // bobot 120 -> 60 half pts
+    expect(MAX_ACTIVE_PENDING_LEADERBOARD_POINTS).toBe(150);
+
+    // 7 x Ketua Internasional (120 * 0.5 = 60 each) = 420 raw pending half pts -> wait, let's check exact 400:
+    // 6 x 60 (360) + 1 x pilihan:4:9:1:237 (bobot 70 -> 35) + 1 x buildWajibKey(1) (bobot 10 -> 5) = 400 raw pending
+    const entries: SkkActivityInput[] = [
+      ...Array.from({ length: 6 }, () => ({
+        catalogKey: ketuaInt,
+        status: "pending" as const,
+        semesterIndex: 5,
+      })),
+      {
+        catalogKey: buildPilihanKey(4, 9, 1, 237), // 70 -> 35
+        status: "pending",
+        semesterIndex: 5,
+      },
+      {
+        catalogKey: buildWajibKey(1), // 10 -> 5
+        status: "pending",
+        semesterIndex: 5,
+      },
+      {
+        catalogKey: buildWajibKey(2), // 10 verified
+        status: "verified",
+        semesterIndex: 5,
+      },
+    ];
+
+    const summary = summarizeStudentSkk(entries, {
+      jenjang: "S1",
+      currentSemesterIndex: 5,
+    });
+
+    expect(summary.rawPendingHalfTotal).toBe(400);
+    expect(summary.effectivePendingLeaderboardTotal).toBe(150);
+    expect(summary.pendingHalfTotal).toBe(150);
+    expect(summary.pendingPointsCapped).toBe(250);
+    expect(summary.verifiedTotal).toBe(10);
+    expect(summary.leaderboardTotal).toBe(160);
+    expect(summary.currentSemesterLeaderboardTotal).toBe(160);
+    expect(summary.isPendingBlocked).toBe(false);
+  });
+
+  it("blocks pending leaderboard points when rejectionCount reaches threshold or pendingBlocked is true", () => {
+    const ketuaInt = "pilihan:1:1:1:1"; // 120 -> 60 pending half pts
+    const entries: SkkActivityInput[] = [
+      { catalogKey: ketuaInt, status: "pending", semesterIndex: 5 },
+      { catalogKey: buildWajibKey(1), status: "verified", semesterIndex: 5 },
+    ];
+
+    expect(REJECTION_PENALTY_THRESHOLD).toBe(3);
+
+    const underThreshold = summarizeStudentSkk(entries, {
+      jenjang: "S1",
+      currentSemesterIndex: 5,
+      rejectionCount: 2,
+    });
+    expect(underThreshold.isPendingBlocked).toBe(false);
+    expect(underThreshold.effectivePendingLeaderboardTotal).toBe(60);
+    expect(underThreshold.leaderboardTotal).toBe(70);
+
+    const atThreshold = summarizeStudentSkk(entries, {
+      jenjang: "S1",
+      currentSemesterIndex: 5,
+      rejectionCount: 3,
+    });
+    expect(atThreshold.isPendingBlocked).toBe(true);
+    expect(atThreshold.rawPendingHalfTotal).toBe(60);
+    expect(atThreshold.effectivePendingLeaderboardTotal).toBe(0);
+    expect(atThreshold.pendingHalfTotal).toBe(0);
+    expect(atThreshold.pendingPointsCapped).toBe(60);
+    expect(atThreshold.leaderboardTotal).toBe(10);
+    expect(atThreshold.currentSemesterLeaderboardTotal).toBe(10);
+
+    const explicitlyBlocked = summarizeStudentSkk(entries, {
+      jenjang: "S1",
+      currentSemesterIndex: 5,
+      pendingBlocked: true,
+    });
+    expect(explicitlyBlocked.isPendingBlocked).toBe(true);
+    expect(explicitlyBlocked.effectivePendingLeaderboardTotal).toBe(0);
+  });
+
+  it("validates AcademicTerm format and computes term distance", () => {
+    expect(isValidAcademicTerm("2025-ganjil")).toBe(true);
+    expect(isValidAcademicTerm("2025-genap")).toBe(true);
+    expect(isValidAcademicTerm("2025-pendek")).toBe(false);
+    expect(isValidAcademicTerm("25-ganjil")).toBe(false);
+    expect(isValidAcademicTerm("")).toBe(false);
+
+    expect(academicTermDistance("2025-ganjil", "2025-ganjil")).toBe(0);
+    expect(academicTermDistance("2025-ganjil", "2025-genap")).toBe(1);
+    expect(academicTermDistance("2025-ganjil", "2026-ganjil")).toBe(2);
+    expect(academicTermDistance("2025-ganjil", "2026-genap")).toBe(3);
+  });
+});
+
+describe("USK faculty and prodi registry", () => {
+  it("loads all 12 official USK faculties with unique prodi codes", () => {
+    expect(USK_FACULTIES).toHaveLength(12);
+    expect(USK_PRODI_LIST.length).toBeGreaterThan(60);
+    expect(PRODI_BY_CODE.size).toBe(USK_PRODI_LIST.length);
+
+    const informatika = getProdiByCode("fmipa-s1-informatika");
+    expect(informatika).toEqual({
+      code: "fmipa-s1-informatika",
+      name: "Informatika",
+      facultyCode: "FMIPA",
+      facultyName: "Fakultas Matematika dan Ilmu Pengetahuan Alam",
+      jenjang: "S1",
+    });
+
+    const d3Akuntansi = getProdiByCode("feb-d3-akuntansi");
+    expect(d3Akuntansi?.jenjang).toBe("D3");
+    expect(d3Akuntansi?.facultyCode).toBe("FEB");
+    expect(getProdiByCode("unknown-prodi")).toBeUndefined();
+  });
+
+  it("lists prodi by faculty and searches by query and jenjang", () => {
+    expect(listProdiByFaculty("FMIPA")).toHaveLength(9);
+    expect(listProdiByFaculty("FKep")).toHaveLength(1);
+    expect(listProdiByFaculty("UNKNOWN")).toEqual([]);
+
+    const d3Results = searchProdi("akuntansi", "D3");
+    expect(d3Results).toHaveLength(1);
+    expect(d3Results[0]?.code).toBe("feb-d3-akuntansi");
+
+    const allAkuntansi = searchProdi("akuntansi");
+    expect(allAkuntansi).toHaveLength(2);
   });
 });

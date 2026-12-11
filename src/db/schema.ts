@@ -1,18 +1,38 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-export const users = sqliteTable("users", {
-  id: text("id").primaryKey(),
-  email: text("email").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  name: text("name").notNull(),
-  npm: text("npm").notNull().unique(),
-  prodi: text("prodi").notNull(),
-  angkatan: integer("angkatan").notNull(),
-  jenjang: text("jenjang", { enum: ["S1", "D3"] }).notNull(),
-  role: text("role", { enum: ["student", "admin"] }).notNull().default("student"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
-  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
-});
+export const users = sqliteTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull().unique(),
+    passwordHash: text("password_hash").notNull(),
+    name: text("name").notNull(),
+    npm: text("npm").notNull().unique(),
+    prodi: text("prodi").notNull(),
+    prodiCode: text("prodi_code").notNull().default(""),
+    angkatan: integer("angkatan").notNull(),
+    jenjang: text("jenjang", { enum: ["S1", "D3"] }).notNull(),
+    role: text("role", { enum: ["student", "admin"] })
+      .notNull()
+      .default("student"),
+    isAnonymousName: integer("is_anonymous_name", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    hideNpm: integer("hide_npm", { mode: "boolean" })
+      .notNull()
+      .default(true),
+    rejectionCount: integer("rejection_count").notNull().default(0),
+    pendingBlocked: integer("pending_blocked", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("users_prodi_code_idx").on(table.prodiCode),
+    index("users_angkatan_idx").on(table.angkatan),
+  ]
+);
 
 export const sessions = sqliteTable(
   "sessions",
@@ -44,12 +64,13 @@ export const activityEntries = sqliteTable(
     tingkatId: integer("tingkat_id"),
     partisipasiId: integer("partisipasi_id"),
     tahunAjaran: integer("tahun_ajaran").notNull(),
+    academicTerm: text("academic_term").notNull().default(""),
     semesterIndex: integer("semester_index").notNull(),
     namaKegiatan: text("nama_kegiatan").notNull(),
     lokasi: text("lokasi").notNull(),
     bobot: integer("bobot").notNull(),
     trustStatus: text("trust_status", {
-      enum: ["simulation", "pending", "verified", "rejected"],
+      enum: ["draft", "simulation", "pending", "verified", "rejected"],
     })
       .notNull()
       .default("simulation"),
@@ -62,6 +83,7 @@ export const activityEntries = sqliteTable(
   (table) => [
     index("activity_entries_user_id_idx").on(table.userId),
     index("activity_entries_user_trust_idx").on(table.userId, table.trustStatus),
+    index("activity_entries_academic_term_idx").on(table.academicTerm),
   ]
 );
 
@@ -121,10 +143,10 @@ export const moderationLogs = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
     previousStatus: text("previous_status", {
-      enum: ["simulation", "pending", "verified", "rejected"],
+      enum: ["draft", "simulation", "pending", "verified", "rejected"],
     }).notNull(),
     newStatus: text("new_status", {
-      enum: ["simulation", "pending", "verified", "rejected"],
+      enum: ["draft", "simulation", "pending", "verified", "rejected"],
     }).notNull(),
     note: text("note"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
@@ -135,6 +157,27 @@ export const moderationLogs = sqliteTable(
   ]
 );
 
+export const passwordResetTokens = sqliteTable(
+  "password_reset_tokens",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdByAdminId: text("created_by_admin_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("password_reset_tokens_user_id_idx").on(table.userId),
+    index("password_reset_tokens_expires_at_idx").on(table.expiresAt),
+  ]
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type SessionRow = typeof sessions.$inferSelect;
@@ -142,3 +185,4 @@ export type ActivityEntryRow = typeof activityEntries.$inferSelect;
 export type ProofFileRow = typeof proofFiles.$inferSelect;
 export type EntryReportRow = typeof entryReports.$inferSelect;
 export type ModerationLogRow = typeof moderationLogs.$inferSelect;
+export type PasswordResetTokenRow = typeof passwordResetTokens.$inferSelect;

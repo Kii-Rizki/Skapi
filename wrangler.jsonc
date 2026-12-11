@@ -23,6 +23,8 @@
     }
   ],
   "vars": {
-    "ADMIN_EMAILS": ""
+    "ADMIN_EMAILS": "",
+    "ADMIN_CONTACT_INFO": "",
+    "STORAGE_PROVIDER": "r2"
   }
 }

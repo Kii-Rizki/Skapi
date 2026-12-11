@@ -1,10 +1,17 @@
-import { and, eq, gt, or } from "drizzle-orm";
+import { and, eq, gt, isNull, or } from "drizzle-orm";
 import type { AppDatabase } from "@/db";
-import { sessions, users, type UserRow } from "@/db/schema";
+import {
+  passwordResetTokens,
+  sessions,
+  users,
+  type UserRow,
+} from "@/db/schema";
+import { getProdiByCode } from "@/domain/skpi/prodi";
 import type { JenjangStudi } from "@/domain/skpi/types";
 
 export const SESSION_COOKIE_NAME = "skapi_session";
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14;
+export const DEFAULT_RESET_TOKEN_TTL_MS = 1000 * 60 * 60;
 export const PBKDF2_ITERATIONS = 100_000;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -26,10 +33,36 @@ export interface RegisterInput {
   password: string;
   name: string;
   npm: string;
+  prodiCode: string;
   prodi: string;
   angkatan: number;
   jenjang: JenjangStudi;
 }
+
+export interface PrivacyInput {
+  isAnonymousName?: boolean;
+  hideNpm?: boolean;
+}
+
+export interface ResetPasswordInput {
+  token: string;
+  newPassword: string;
+}
+
+export interface CreatePasswordResetTokenInput {
+  targetUserId: string;
+  adminUserId: string;
+  ttlMs?: number;
+}
+
+export interface CreatePasswordResetTokenResult {
+  token: string;
+  expiresAt: Date;
+}
+
+export type ResetPasswordResult =
+  | { ok: true }
+  | { ok: false; error: string };
 
 export interface LoginInput {
   email: string;
@@ -155,14 +188,26 @@ export function validateRegisterInput(
   const npm = validateNpm(payload.npm);
   if (!npm.ok) return npm;
 
-  const prodi = validateRequiredText(payload.prodi, "Prodi");
-  if (!prodi.ok) return prodi;
+  if (typeof payload.prodiCode !== "string" || payload.prodiCode.trim().length === 0) {
+    return { ok: false, error: "Invalid prodiCode" };
+  }
+  const prodiOption = getProdiByCode(payload.prodiCode);
+  if (!prodiOption) {
+    return { ok: false, error: "Invalid prodiCode" };
+  }
 
   const angkatan = validateAngkatan(payload.angkatan);
   if (!angkatan.ok) return angkatan;
 
-  const jenjang = validateJenjang(payload.jenjang);
-  if (!jenjang.ok) return jenjang;
+  let resolvedJenjang: JenjangStudi = prodiOption.jenjang;
+  if (payload.jenjang !== undefined) {
+    const jenjang = validateJenjang(payload.jenjang);
+    if (!jenjang.ok) return jenjang;
+    if (jenjang.data !== prodiOption.jenjang) {
+      return { ok: false, error: "Jenjang does not match selected prodi" };
+    }
+    resolvedJenjang = jenjang.data;
+  }
 
   return {
     ok: true,
@@ -171,9 +216,64 @@ export function validateRegisterInput(
       password: password.data,
       name: name.data,
       npm: npm.data,
-      prodi: prodi.data,
+      prodiCode: prodiOption.code,
+      prodi: prodiOption.name,
       angkatan: angkatan.data,
-      jenjang: jenjang.data,
+      jenjang: resolvedJenjang,
+    },
+  };
+}
+
+export function validatePrivacyInput(
+  payload: unknown
+): ValidationResult<PrivacyInput> {
+  if (!isRecord(payload)) {
+    return { ok: false, error: "Invalid privacy payload" };
+  }
+
+  const result: PrivacyInput = {};
+  if (payload.isAnonymousName !== undefined) {
+    if (typeof payload.isAnonymousName !== "boolean") {
+      return { ok: false, error: "isAnonymousName must be a boolean" };
+    }
+    result.isAnonymousName = payload.isAnonymousName;
+  }
+
+  if (payload.hideNpm !== undefined) {
+    if (typeof payload.hideNpm !== "boolean") {
+      return { ok: false, error: "hideNpm must be a boolean" };
+    }
+    result.hideNpm = payload.hideNpm;
+  }
+
+  if (
+    result.isAnonymousName === undefined &&
+    result.hideNpm === undefined
+  ) {
+    return { ok: false, error: "At least one privacy field is required" };
+  }
+
+  return { ok: true, data: result };
+}
+
+export function validateResetPasswordInput(
+  payload: unknown
+): ValidationResult<ResetPasswordInput> {
+  if (!isRecord(payload)) {
+    return { ok: false, error: "Invalid reset password payload" };
+  }
+
+  const token = validateRequiredText(payload.token, "Token", 512);
+  if (!token.ok) return token;
+
+  const newPassword = validatePassword(payload.newPassword);
+  if (!newPassword.ok) return newPassword;
+
+  return {
+    ok: true,
+    data: {
+      token: token.data,
+      newPassword: newPassword.data,
     },
   };
 }
@@ -414,6 +514,12 @@ function toPublicUser(user: UserRow): PublicUser {
   return publicUser;
 }
 
+export function formatAnonymousName(userId: string): string {
+  const hexOnly = userId.replace(/-/g, "").replace(/[^0-9a-fA-F]/g, "");
+  const suffix = (hexOnly.slice(0, 4) || "0000").toUpperCase().padEnd(4, "0");
+  return `Mahasiswa #${suffix}`;
+}
+
 function getUniqueConstraintField(error: unknown): "email" | "npm" | null {
   const messages: string[] = [];
   if (error instanceof Error) {
@@ -498,9 +604,14 @@ export async function registerUser(
     name: input.name,
     npm: input.npm,
     prodi: input.prodi,
+    prodiCode: input.prodiCode,
     angkatan: input.angkatan,
     jenjang: input.jenjang,
     role,
+    isAnonymousName: false,
+    hideNpm: true,
+    rejectionCount: 0,
+    pendingBlocked: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -612,4 +723,106 @@ export async function logoutSession(
   }
   const tokenHash = await hashSessionToken(sessionToken);
   await db.delete(sessions).where(eq(sessions.id, tokenHash));
+}
+
+export async function updateUserPrivacy(
+  db: AppDatabase,
+  userId: string,
+  input: PrivacyInput
+): Promise<PublicUser | null> {
+  const now = new Date();
+  const updates: Partial<typeof users.$inferInsert> = {
+    updatedAt: now,
+  };
+
+  if (input.isAnonymousName !== undefined) {
+    updates.isAnonymousName = input.isAnonymousName;
+  }
+  if (input.hideNpm !== undefined) {
+    updates.hideNpm = input.hideNpm;
+  }
+
+  await db.update(users).set(updates).where(eq(users.id, userId));
+
+  const rows = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  const updated = rows[0];
+  return updated ? toPublicUser(updated) : null;
+}
+
+export async function createPasswordResetToken(
+  db: AppDatabase,
+  input: CreatePasswordResetTokenInput
+): Promise<CreatePasswordResetTokenResult> {
+  const token = generateSessionToken();
+  const tokenHash = await hashSessionToken(token);
+  const now = new Date();
+  const ttlMs = input.ttlMs ?? DEFAULT_RESET_TOKEN_TTL_MS;
+  const expiresAt = new Date(now.getTime() + ttlMs);
+
+  await db.insert(passwordResetTokens).values({
+    id: crypto.randomUUID(),
+    userId: input.targetUserId,
+    tokenHash,
+    createdByAdminId: input.adminUserId,
+    expiresAt,
+    usedAt: null,
+    createdAt: now,
+  });
+
+  return { token, expiresAt };
+}
+
+export async function resetPasswordWithToken(
+  db: AppDatabase,
+  input: ResetPasswordInput
+): Promise<ResetPasswordResult> {
+  const tokenHash = await hashSessionToken(input.token);
+  const now = new Date();
+
+  const rows = await db
+    .select()
+    .from(passwordResetTokens)
+    .where(
+      and(
+        eq(passwordResetTokens.tokenHash, tokenHash),
+        isNull(passwordResetTokens.usedAt),
+        gt(passwordResetTokens.expiresAt, now)
+      )
+    )
+    .limit(1);
+
+  const resetRow = rows[0];
+  if (
+    !resetRow ||
+    resetRow.usedAt !== null ||
+    resetRow.expiresAt.getTime() <= now.getTime()
+  ) {
+    return { ok: false, error: "Invalid or expired reset token" };
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+
+  await db
+    .update(passwordResetTokens)
+    .set({ usedAt: now })
+    .where(
+      and(
+        eq(passwordResetTokens.id, resetRow.id),
+        isNull(passwordResetTokens.usedAt)
+      )
+    );
+
+  await db
+    .update(users)
+    .set({ passwordHash, updatedAt: now })
+    .where(eq(users.id, resetRow.userId));
+
+  await db.delete(sessions).where(eq(sessions.userId, resetRow.userId));
+
+  return { ok: true };
 }

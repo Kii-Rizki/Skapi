@@ -1,6 +1,6 @@
 # Rencana implementasi bertahap Skapi
 
-Tujuan rencana ini adalah membangun Skapi, aplikasi web SKPI tidak resmi untuk meningkatkan kepedulian mahasiswa terhadap SKPI. Fitur utama adalah leaderboard terverifikasi yang didukung asisten pengisian resmi ke `krs.usk.ac.id/skpi`, pelacak target SKK pribadi, kepercayaan bertingkat, unggah banyak berkas sekaligus, dan moderasi sampling admin.
+Tujuan rencana ini adalah membangun Skapi, aplikasi web SKPI tidak resmi untuk meningkatkan kepedulian mahasiswa terhadap SKPI. Fitur utama adalah leaderboard terverifikasi yang didukung asisten pengisian resmi ke `krs.usk.ac.id/skpi`, pelacak target SKK pribadi, kepercayaan bertingkat, unggah banyak berkas sekaligus ke draft, kontrol privasi nama dan NPM, serta moderasi sampling admin.
 
 ## Sumber data resmi dan aturan skor
 
@@ -10,50 +10,58 @@ Rencana ini memakai tiga sumber utama di folder `C:\Prompt\Skapi\`:
 2. `Daftar-Kolom-SKPI.md` sebagai acuan struktur kolom dan validasi form resmi `https://krs.usk.ac.id/skpi` (berkas PDF maks 1 MB, input `file[]` multiple, `lokasi` maks 490 karakter, `tahun_ajaran` 2025 atau 2026, serta syarat minimal 100 poin dan seluruh kegiatan wajib terisi untuk pengajuan transkrip).
 3. `panduan_penilaian_rekognisi_skk_sks_dan_prestasi_skpi.md` untuk aturan predikat SKK mahasiswa S1 (125 SKK per semester, minimal 1000 SKK akhir studi) dan Diploma (125 SKK per semester, minimal 750 SKK akhir studi), syarat penandatangan bukti pada Tabel 2.1, serta batas masa berlaku bukti maksimal 2 semester.
 
-Aturan khusus dari data resmi dan keputusan produk:
+Aturan khusus dari data resmi:
 
 1. Kategori Wajib di form resmi hanya memuat 3 item aktif (Pakarmaru Universitas bobot 10, Pakarmaru Fakultas bobot 10, dan Pembinaan Karakter bobot 30).
-2. Master server resmi memiliki satu duplikat pada Bidang 4, Hibah Pengabdian, Tingkat Internasional, yaitu dua baris `Ketua` dengan `partisipasi_id` `237` dan `252` (keduanya berbobot 70). Katalog Skapi wajib mengidentifikasi setiap item menggunakan kombinasi ID resmi (`kategori`, `bidang_id`, `kegiatan_id`, `tingkat_id`, `partisipasi_id`), bukan label teks saja.
-3. Sistem kepercayaan bertingkat memakai empat status berikut:
-   - `simulation` (tanpa bukti): bernilai 0 poin di Leaderboard dan hanya masuk total simulasi pribadi.
-   - `pending` (sudah unggah bukti, belum dicek admin): langsung tampil di Leaderboard dengan label `Menunggu Verifikasi` dan bobot 50% (`Math.floor(bobot * 0.5)`).
-   - `verified` (disetujui admin): bernilai 100% di Leaderboard.
-   - `rejected` (ditolak admin): bernilai 0 poin di Leaderboard dan tidak masuk total.
-4. Versi pertama fokus pada perhitungan SKK saja. Simulasi konversi SKS (Tabel 2.11) dan estimasi hadiah uang (Tabel 3.1 dan 3.2) ditunda ke versi kedua.
+2. Master server resmi memiliki satu duplikat pada Bidang 4, Hibah Pengabdian, Tingkat Internasional, yaitu dua baris `Ketua` dengan `partisipasi_id` `237` dan `252` (keduanya berbobot 70). Katalog Skapi mengidentifikasi setiap item menggunakan kombinasi ID resmi (`kategori`, `bidang_id`, `kegiatan_id`, `tingkat_id`, `partisipasi_id`), bukan label teks saja.
+3. Versi pertama fokus pada perhitungan SKK saja. Simulasi konversi SKS (Tabel 2.11) dan estimasi hadiah uang (Tabel 3.1 dan 3.2) ditunda ke versi kedua.
 
-## Pilihan teknologi Cloudflare tanpa VPS
+## Keputusan desain hasil audit yang sudah terkunci
 
-Aplikasi berjalan di ekosistem Cloudflare tanpa memerlukan VPS:
+Enam perbaikan desain di bawah menggantikan asumsi lama sebelum `PR-4` dimulai:
 
-1. Aplikasi web memakai Next.js App Router dengan TypeScript yang di-build menggunakan `@opennextjs/cloudflare` (`wrangler.jsonc`, `open-next.config.ts`).
-2. Database memakai Cloudflare D1 dengan Drizzle ORM (`drizzle.config.ts`, `src/db/schema.ts`, migrasi di folder `drizzle/`).
-3. Penyimpanan berkas sertifikat memakai Cloudflare R2 melalui binding Worker sehingga tidak ada biaya unduh antar layanan.
-4. Pengujian memakai Vitest untuk tes unit, Wrangler lokal (D1 dan R2 lokal) untuk tes live, dan Playwright untuk uji browser di layar HP `375x812` dan desktop.
+1. **Unggah banyak PDF (dua mode):**
+   - Mode A (bulk ke daftar draft): mahasiswa mengunggah banyak PDF sekaligus, lalu sistem membuat banyak entri `draft` terpisah (1 PDF menjadi 1 draft dengan saran nama kegiatan dari nama file). Status `draft` tidak masuk Leaderboard maupun total simulasi sampai mahasiswa melengkapi datanya.
+   - Mode B (multi-file dalam 1 kegiatan): satu entri kegiatan tetap dapat menautkan lebih dari 1 berkas PDF, sesuai dukungan `file[]` multiple di form resmi.
+2. **Aturan anti-spam poin menunggu verifikasi (`pending` 50%):**
+   - Status entri terdiri atas lima nilai: `draft` (0% dan tidak dihitung), `simulation` (tanpa bukti, 0% di Leaderboard dan hanya masuk simulasi pribadi), `pending` (ada bukti dan belum dicek admin, langsung tampil di Leaderboard berlabel `Menunggu Verifikasi` bernilai 50% memakai `Math.floor(bobot * 0.5)`), `verified` (100% di Leaderboard), dan `rejected` (0% dan tidak dihitung).
+   - Total poin `pending` (setelah dikali 50%) yang dihitung ke Leaderboard dibatasi maksimal **150 poin aktif per mahasiswa**. Entri `pending` di atas batas tersebut tetap berada di antrean verifikasi dan akan masuk penuh 100% setelah disetujui admin.
+   - Jika mahasiswa mendapat **3 kali penolakan admin (`rejected`)**, akun ditandai `pending_blocked = true` sehingga seluruh poin `pending`-nya dibekukan sementara dari Leaderboard sampai ditinjau admin.
+3. **Privasi Leaderboard publik:**
+   - Semua akun tampil di Leaderboard tanpa fitur keluar penuh, dengan dua kontrol privasi pada pengaturan akun: `is_anonymous_name` (menampilkan nama samaran stabil seperti `Mahasiswa #A4F2` di Leaderboard publik, sementara Prodi dan Angkatan tetap tampil; admin tetap melihat nama asli) dan `hide_npm` (bernilai `true` secara bawaan agar NPM tersembunyi dari publik kecuali mahasiswa memilih menampilkannya).
+   - Berkas sertifikat PDF tetap 100% privat dan hanya bisa diakses oleh pemilik dan admin.
+4. **Periode akademik global dan daftar Prodi terstandar:**
+   - Setiap entri menyimpan `academic_term` global (misalnya `2026-ganjil` atau `2025-genap`) di samping `semester_index` pribadi (semester ke berapa bagi mahasiswa tersebut) agar filter Leaderboard semester berjalan konsisten lintas angkatan.
+   - Pilihan Fakultas dan Program Studi memakai daftar terstandar USK pada `src/domain/skpi/prodi.ts` (kode dan nama resmi) agar filter Prodi di Leaderboard tidak pecah akibat perbedaan ejaan ketikan.
+5. **Lupa password dan sengketa NPM (v1 tanpa server email):**
+   - Halaman Login menampilkan kontak admin resmi (diatur lewat variabel lingkungan) bagi mahasiswa yang lupa password atau mendapati NPM-nya sudah dipakai akun lain.
+   - Panel Admin (`PR-8`) menyediakan alat membuat kode reset password sementara (berlaku terbatas dan sekali pakai) serta alat koreksi atau pembebasan NPM sengketa, dengan semua aksi tercatat di log moderasi.
+6. **Penyimpanan berkas fleksibel (`StorageAdapter`):**
+   - Akses penyimpanan PDF dibungkus antarmuka `StorageAdapter` (`put`, `get`, `delete`) dengan dua implementasi: `R2StorageAdapter` (Cloudflare R2) dan `SupabaseStorageAdapter` (gratis 1 GB tanpa kartu), dipilih lewat variabel lingkungan `STORAGE_PROVIDER=r2|supabase`. Jika akun Cloudflare meminta kartu saat aktivasi R2, pengubahan cukup dilakukan di pengaturan lingkungan tanpa membongkar kode fitur.
 
-## Keputusan operasional yang sudah disepakati
+## Pilihan teknologi dan aturan yang tetap berlaku
 
-Tiga hal di bawah sudah disepakati untuk menjadi acuan implementasi:
-
-1. Login mahasiswa (`PR-3`): tidak wajib memakai email kampus (boleh email bebas atau Google), tetapi kolom `npm` wajib diisi saat pendaftaran dan diberi batas `UNIQUE` di database D1 agar tidak ada dua akun dengan NPM yang sama (ditambah validasi format NPM).
-2. Admin awal (`PR-3` dan `PR-7`): 2 orang (pemilik proyek dan 1 teman), diatur lewat variabel lingkungan `ADMIN_EMAILS` (dipisah koma) agar mudah dikelola tanpa ubah kode.
-3. Akun Cloudflare: akan disiapkan bersama pemilik proyek. Pengembangan dan tes lokal `PR-1` sampai `PR-7` tetap bisa berjalan lebih dulu memakai Wrangler lokal sebelum deploy.
+1. Aplikasi web memakai Next.js App Router dengan TypeScript dan adaptor `@opennextjs/cloudflare` (`wrangler.jsonc`, `open-next.config.ts`).
+2. Database memakai Cloudflare D1 dengan Drizzle ORM (`drizzle.config.ts`, `src/db/schema.ts`, migrasi `drizzle/`).
+3. Login mahasiswa menerima email bebas (tidak wajib email kampus) dengan kolom `npm` wajib diisi dan unik di database, serta penetapan 2 admin awal lewat `ADMIN_EMAILS`.
+4. Pengujian memakai Vitest untuk tes unit, Wrangler lokal untuk uji D1 dan Worker, dan Playwright untuk uji browser layar HP `375x812` dan desktop.
 
 ## Urutan PR dan grafik ketergantungan
 
 ```text
-PR-1 (kerangka proyek, OpenNext Cloudflare, dan alat tes)
-  ├── PR-2 (katalog skpi-kemungkinan.json dan mesin hitung SKK)
-  └── PR-3 (skema D1 Drizzle, migrasi, dan batas autentikasi)
-        └── PR-4 (API kegiatan, unggah R2 massal, dan autocomplete) [bergantung PR-2, PR-3]
-              ├── PR-5 (form HP dan Asisten Input Official) [bergantung PR-2, PR-4]
-              └── PR-6 (Leaderboard 50%/100%, pelacak SKK, dan lapor entri) [bergantung PR-2, PR-3, PR-4]
-                    └── PR-7 (antrean sampling admin dan log moderasi) [bergantung PR-3, PR-6]
+PR-1 [selesai] (kerangka proyek, OpenNext Cloudflare, dan alat tes)
+  ├── PR-2 [selesai] (katalog 310 jalur dan mesin hitung SKK dasar)
+  └── PR-3 [revisi audit] (skema D1 Drizzle, auth, privasi, cap 150 pending, dan prodi)
+        └── PR-4 (StorageAdapter R2/Supabase, API kegiatan, bulk draft, dan autocomplete) [bergantung PR-2, PR-3]
+              └── PR-5 (UI Landing, Login/Daftar Prodi, Reset Password, dan Pengaturan Privasi) [bergantung PR-3, PR-4]
+                    ├── PR-6 (UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official) [bergantung PR-2, PR-4, PR-5]
+                    └── PR-7 (UI Leaderboard, Pelacak SKK, dan Lapor Entri) [bergantung PR-2, PR-3, PR-4, PR-5]
+                          └── PR-8 (Panel Admin, Reset/Sengketa NPM, dan Checklist Deploy) [bergantung PR-3, PR-4, PR-7]
 ```
 
 Pasangan PR yang dapat dikerjakan paralel:
 
-- `PR-2` dan `PR-3` sama-sama bercabang dari `PR-1` dan menyentuh file yang terpisah.
-- `PR-5` dan `PR-6` sama-sama bercabang dari `PR-4` dan menyentuh halaman UI yang terpisah.
+- `PR-6` dan `PR-7` sama-sama bercabang setelah `PR-5` dan menyentuh halaman UI yang terpisah.
 
 ---
 
@@ -68,7 +76,7 @@ Pasangan PR yang dapat dikerjakan paralel:
   - [x] Live: jalankan server preview Wrangler lokal, kirim `GET /api/health` dengan `curl`, lalu pastikan status HTTP 200 dan isi JSON `{ "ok": true }`.
   - [x] Perf: ukur waktu respons cold `GET /api/health` pada Wrangler lokal; baseline disesuaikan menjadi cold maks `1000 ms` setelah `Ready` dan warm maks `100 ms`. Hasil terukur di Wrangler lokal Windows adalah cold `640 ms` setelah `Ready` (uji 1 tepat saat port terbuka `4210 ms`), dan warm 5 run bermedian `23,9 ms` (rentang `20,8` sampai `34,6 ms`, 0 error).
 
-## PR-2: Katalog resmi dan mesin hitung SKK
+## PR-2: Katalog resmi dan mesin hitung SKK dasar
 
 - [x] Bergantung pada: `PR-1`
 - [x] File yang diubah: `src/domain/skpi/data/skpi-kemungkinan.json`, `src/domain/skpi/catalog.ts`, `src/domain/skpi/calculator.ts`, `src/domain/skpi/types.ts`, `src/domain/skpi/__tests__/calculator.test.ts`, `scripts/verify-skpi-catalog.mjs`
@@ -79,60 +87,83 @@ Pasangan PR yang dapat dikerjakan paralel:
   - [x] Live: jalankan skrip cek CLI `node scripts/verify-skpi-catalog.mjs` terhadap `src/domain/skpi/catalog.ts` untuk memastikan tepat 3 item Wajib dan 307 item Pilihan terbaca tanpa kehilangan satu pun baris dari `skpi-kemungkinan.json` (lulus, 0 hilang, 0 beda bobot).
   - [x] Perf: ukur waktu hitung total dan predikat untuk 1.000 entri di `calculator.test.ts` dan `scripts/verify-skpi-catalog.mjs`; hasil terukur 7 putaran adalah min `0,391 ms`, median `0,492 ms`, max `1,855 ms` (0 error, jauh di bawah batas 50 ms).
 
-## PR-3: Skema D1 Drizzle dan batas autentikasi
+## PR-3: Skema D1 Drizzle, autentikasi, privasi, dan aturan audit (revisi selesai di `feat/pr-3-db-auth`)
 
-- [x] Bergantung pada: `PR-1`
-- [x] File yang diubah: `drizzle.config.ts`, `cloudflare-env.d.ts`, `package.json`, `package-lock.json`, `wrangler.jsonc`, `src/db/index.ts`, `src/db/schema.ts`, `drizzle/0000_certain_peter_quill.sql`, `drizzle/meta/*`, `src/lib/auth.ts`, `src/app/api/auth/**`, `src/lib/__tests__/auth.test.ts`
-- [x] Perubahan: mendefinisikan tabel Drizzle untuk Cloudflare D1 (`users` dengan `npm` bersifat `NOT NULL` dan `UNIQUE`, prodi, angkatan, jenjang `S1` atau `D3`, dan `role`; `sessions`; `activity_entries` dengan kolom form resmi, ID katalog, status verifikasi `simulation`, `pending`, `verified`, `rejected`, serta penanda `sudah_input_resmi`; `proof_files` dengan kunci objek R2 dan hash `sha256`; `entry_reports`; `moderation_logs`), menerapkan migrasi D1 lokal, dan menambahkan batas autentikasi sesi (login bebas email tanpa wajib email kampus, penetapan role `admin` otomatis berdasarkan `ADMIN_EMAILS`).
-- [x] Hasil yang terlihat: migrasi D1 lokal berjalan bersih tanpa galat dan permintaan tanpa sesi ke rute terlindungi mengembalikan HTTP 401.
-- [x] Verifikasi:
-  - [x] Unit: `npx vitest run src/lib/__tests__/auth.test.ts` menguji validasi token sesi, format NPM, penolakan pendaftaran jika `npm` sudah dipakai pengguna lain, penerimaan email non-kampus, penetapan role admin dari `ADMIN_EMAILS`, dan pilihan jenjang `S1` atau `D3` (10 tes lulus; total `npm test` 20 tes lulus).
-  - [x] Live: terapkan migrasi dengan `npm run db:migrate:local` (`0000_certain_peter_quill.sql` bersih), jalankan Wrangler lokal, lalu uji `GET /api/auth/me` tanpa cookie (`401`), `POST /api/auth/register` pakai Gmail (`201`), daftar ulang NPM sama (`409`), dan `GET /api/auth/me` bersesi (`200`).
-  - [x] Perf: ukur waktu kueri sesi dan `users.id` lewat `GET /api/auth/me` di Wrangler D1 lokal (1 warmup + 7 run, 0 error); hasil terukur lewat `curl` adalah min `9,2 ms`, median `10,1 ms`, max `38,3 ms` (waktu server Wrangler `8` sampai `12 ms`), di bawah batas 50 ms.
+Bagian fondasi awal dan revisi audit di bawah sudah selesai dibangun pada branch `feat/pr-3-db-auth`, siap ditinjau sebelum di-merge ke `main`:
 
-## PR-4: API kegiatan, unggah banyak berkas ke R2, dan autocomplete
+- [x] Fondasi awal (sudah selesai): skema 6 tabel Drizzle (`users`, `sessions`, `activity_entries`, `proof_files`, `entry_reports`, `moderation_logs`), migrasi `drizzle/0000_certain_peter_quill.sql`, autentikasi email bebas dengan `npm` wajib unik, role `admin` dari `ADMIN_EMAILS`, rute `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, 20 tes lulus, uji live `401`/`201`/`409`/`200`, dan perf kueri `users.id` bermedian `10,1 ms`.
+- [x] Bergantung pada: `PR-1`, `PR-2`
+- [x] File yang ditambah atau diubah untuk revisi audit: `src/domain/skpi/prodi.ts`, `src/domain/skpi/types.ts`, `src/domain/skpi/calculator.ts`, `src/domain/skpi/__tests__/calculator.test.ts`, `scripts/verify-skpi-catalog.mjs`, `src/db/schema.ts`, `drizzle/0001_known_captain_midlands.sql`, `drizzle/meta/*`, `src/lib/auth.ts`, `src/app/api/auth/register/route.ts`, `src/app/api/auth/privacy/route.ts`, `src/app/api/auth/reset-password/route.ts`, `src/lib/__tests__/auth.test.ts`, `wrangler.jsonc`, `cloudflare-env.d.ts`
+- [x] Perubahan revisi audit:
+  1. Tambah `src/domain/skpi/prodi.ts` berisi daftar resmi 12 Fakultas dan Program Studi S1/D3 USK terstandar serta validasi `prodiCode`.
+  2. Perbarui `src/domain/skpi/types.ts` dan `calculator.ts` untuk mendukung status `draft` (0 poin), cap poin `pending` maksimal `150` per mahasiswa untuk Leaderboard, serta pembekuan poin `pending` jika `pendingBlocked === true` (3 kali ditolak admin).
+  3. Perbarui `src/db/schema.ts` dan buat migrasi SQL kedua (`0001_known_captain_midlands.sql`): tambah kolom `prodi_code`, `is_anonymous_name` (default `false`), `hide_npm` (default `true`), `rejection_count` (default `0`), `pending_blocked` (default `false`) pada `users`; tambah status `draft` dan kolom `academic_term` pada `activity_entries`; tambah tabel `password_reset_tokens` (`id`, `user_id`, `token_hash`, `created_by_admin_id`, `expires_at`, `used_at`, `created_at`).
+  4. Perbarui `register` agar memvalidasi `prodiCode` terhadap `prodi.ts` dan menyimpan nilai default privasi (`hideNpm: true`), tambah `PATCH /api/auth/privacy` untuk mengubah `isAnonymousName` dan `hideNpm`, dan tambah `POST /api/auth/reset-password` memakai token reset yang dibuat admin.
+- [x] Hasil yang terlihat: mahasiswa dapat mendaftar dengan Prodi USK terstandar, mengubah mode nama anonim dan sembunyikan NPM, mereset password memakai token dari admin, dan poin `pending` di atas 150 atau milik akun berpenalti otomatis tertahan.
+- [x] Verifikasi revisi audit:
+  - [x] Unit: `npm test` menguji batas cap 150 poin `pending`, pembekuan 3 kali penolakan, status `draft`, validasi `prodiCode`, perubahan privasi, dan reset password berbasis token (30 tes lulus di 3 file).
+  - [x] Live: jalankan `npm run db:migrate:local` (`0001_known_captain_midlands.sql` terpasang bersih), jalankan `npm run build:cf` (sukses), lalu uji di Wrangler lokal: tolak `prodiCode` tidak dikenal (`400`), daftar dengan `prodiCode` valid (`201`, `hideNpm: true`, `isAnonymousName: false`), ubah privasi via `PATCH /api/auth/privacy` (`200`), dan cek `GET /api/auth/me` menampilkan `hideNpm: true` dan `isAnonymousName: true`.
+  - [x] Perf: ulangi pengukuran 7 putaran `GET /api/auth/me` setelah kolom baru ditambahkan di D1 lokal (1 warmup + 7 run, 0 error); hasil terukur lewat `curl` adalah min `11,2 ms`, median `13,6 ms`, max `21,4 ms` (waktu server Wrangler `10` sampai `19 ms`), di bawah batas 50 ms.
+
+## PR-4: StorageAdapter, API kegiatan, bulk upload ke draft, dan autocomplete
 
 - [ ] Bergantung pada: `PR-2`, `PR-3`
-- [ ] File yang diubah: `src/app/api/activities/route.ts`, `src/app/api/activities/[id]/route.ts`, `src/app/api/uploads/route.ts`, `src/app/api/autocomplete/route.ts`, `src/app/api/activities/__tests__/activities.test.ts`
-- [ ] Perubahan: membuat endpoint untuk menyimpan, mengubah, dan menandai entri sebagai sudah disetor ke web resmi (memvalidasi `nama_kegiatan`, `lokasi` maks 490 karakter, `tahun_ajaran`, serta ID katalog), endpoint unggah banyak berkas sekaligus ke binding R2 (menerima PDF maks 1 MB agar siap disetor ke `krs.usk.ac.id/skpi` dan menolak file duplikat berdasarkan `sha256`), serta endpoint autocomplete nama kegiatan dan lokasi.
-- [ ] Hasil yang terlihat: mahasiswa dapat menyimpan entri tanpa bukti (`simulation`), mengunggah banyak PDF sekaligus untuk masuk status `pending`, dan memperoleh saran ketik otomatis dari entri yang sudah ada.
+- [ ] File yang diubah: `src/lib/storage/types.ts`, `src/lib/storage/r2.ts`, `src/lib/storage/supabase.ts`, `src/lib/storage/index.ts`, `src/app/api/activities/route.ts`, `src/app/api/activities/[id]/route.ts`, `src/app/api/uploads/route.ts`, `src/app/api/uploads/bulk-draft/route.ts`, `src/app/api/autocomplete/route.ts`, `src/app/api/activities/__tests__/activities.test.ts`, `wrangler.jsonc`
+- [ ] Perubahan:
+  1. Bangun `StorageAdapter` (`put`, `get`, `delete`) dengan implementasi `R2StorageAdapter` (binding `PROOFS_BUCKET`) dan `SupabaseStorageAdapter` (REST API memakai `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET`), dipilih lewat `STORAGE_PROVIDER`.
+  2. Buat endpoint `POST /api/activities` dan `PATCH /api/activities/[id]` untuk membuat, melengkapi entri `draft`, mengubah, menghapus, dan menandai `sudahInputResmi`, dengan validasi `namaKegiatan`, `lokasi` maks 490 karakter, `tahunAjaran`, `academicTerm`, `semesterIndex`, serta ID katalog resmi.
+  3. Buat endpoint unggah berkas `POST /api/uploads` (multi-file PDF maks 1 MB untuk 1 kegiatan) dan `POST /api/uploads/bulk-draft` (unggah banyak PDF sekaligus yang langsung membuat 1 entri `draft` per PDF dengan saran `namaKegiatan` dari nama file), lengkap dengan deteksi duplikat `sha256` per mahasiswa.
+  4. Buat endpoint `GET /api/autocomplete` untuk menyarankan `namaKegiatan` dan `lokasi` dari entri yang sudah ada.
+- [ ] Hasil yang terlihat: mahasiswa dapat menyimpan entri simulasi tanpa bukti, mengunggah banyak PDF sekaligus menjadi banyak draft kegiatan atau banyak lampiran pada 1 kegiatan, dan mendapat saran ketik otomatis.
 - [ ] Verifikasi:
-  - [ ] Unit: `npx vitest run src/app/api/activities` menguji validasi panjang `lokasi` 490 karakter, penolakan file bukan PDF atau lebih dari 1 MB, penetapan status `simulation` vs `pending`, dan penolakan hash `sha256` duplikat.
-  - [ ] Live: unggah 3 file PDF kecil dalam satu alur ke Wrangler lokal (R2 dan D1 lokal), buat entri yang menautkan file tersebut, lalu panggil `/api/autocomplete?q=...` untuk memastikan nama kegiatan muncul.
-  - [ ] Perf: ukur waktu respons `/api/autocomplete` dengan 1.000 baris data uji di D1 lokal; gagal jika p95 melebihi 150 ms.
+  - [ ] Unit: `npx vitest run src/app/api/activities` menguji `StorageAdapter` (R2 vs Supabase mock), batas `lokasi` 490 karakter, penolakan non-PDF dan file di atas 1 MB, pembuatan banyak draft dari `bulk-draft`, transisi status `draft` ke `pending`, dan penolakan duplikat `sha256`.
+  - [ ] Live: unggah 3 file PDF kecil sekaligus ke `/api/uploads/bulk-draft` di Wrangler lokal (R2 lokal dan D1 lokal), lengkapi 1 draft menjadi `pending`, buat 1 kegiatan dengan 2 file PDF via `/api/uploads`, lalu panggil `/api/autocomplete?q=...` untuk memastikan nama kegiatan muncul.
+  - [ ] Perf: ukur waktu respons `GET /api/autocomplete` dengan 1.000 baris data uji di D1 lokal (1 warmup + 7 run); gagal jika p95 melebihi 150 ms.
 
-## PR-5: Form ramah HP dan UI Asisten Input ke Official
+## PR-5: UI Landing, Login, Daftar Prodi, Reset Password, dan Pengaturan Privasi
 
-- [ ] Bergantung pada: `PR-2`, `PR-4`
-- [ ] File yang diubah: `src/app/activities/new/page.tsx`, `src/app/assistant/page.tsx`, `src/components/RubricPicker.tsx`, `src/components/BulkUploadZone.tsx`, `tests/e2e/submit-and-assistant.spec.ts`
-- [ ] Perubahan: membangun halaman input ramah HP (`375x812`) dengan pemilih bertingkat mengikuti rantai dropdown resmi (`Kategori` lalu `Tahun Sertifikat`, lalu untuk Pilihan berlanjut ke `Bidang`, `Kegiatan`, `Tingkat`, dan `Partisipasi` atau lewat kolom cari cepat), zona unggah banyak file sekaligus, serta halaman **Asisten Input ke Official** yang menampilkan daftar isian siap salin per kolom sesuai urutan `krs.usk.ac.id/skpi` lengkap dengan tombol salin dan checklist `Sudah disetor`.
-- [ ] Hasil yang terlihat: mahasiswa di layar HP dapat menginput kegiatan beserta beberapa berkas PDF dan menyalin setiap kolomnya secara berurutan untuk disetor ke web resmi.
+- [ ] Bergantung pada: `PR-3`, `PR-4`
+- [ ] File yang diubah: `src/app/page.tsx`, `src/app/login/page.tsx`, `src/app/register/page.tsx`, `src/app/reset-password/page.tsx`, `src/app/settings/page.tsx`, `src/components/Navbar.tsx`, `tests/e2e/auth-and-privacy.spec.ts`
+- [ ] Perubahan: membangun halaman utama pengenalan Skapi dengan tautan cepat ke Leaderboard dan Daftar, halaman Login (disertai kotak panduan hubungi kontak admin resmi untuk lupa password dan sengketa NPM), halaman Daftar (email bebas, password, NPM wajib unik, dropdown pencarian Prodi USK, angkatan, jenjang `S1` atau `D3`), halaman Reset Password memakai token dari admin, serta halaman Pengaturan Privasi dengan saklar `Samarkan nama di Leaderboard` dan `Sembunyikan NPM dari publik`.
+- [ ] Hasil yang terlihat: mahasiswa baru bisa mendaftar dari HP, masuk akun, dan mengatur sendiri apakah namanya disamarkan atau NPM disembunyikan di Leaderboard.
 - [ ] Verifikasi:
-  - [ ] Unit: tes komponen untuk penyaringan rantai dropdown `RubricPicker` (termasuk dua pilihan `Ketua` pada Hibah Pengabdian Internasional) dan validasi batas ukuran 1 MB di `BulkUploadZone`.
-  - [ ] Live: tes Playwright di viewport `375x812` membuat satu entri dengan 2 file PDF, membuka `/assistant`, menekan tombol salin pada kolom `Nama Kegiatan` dan `Lokasi Kegiatan`, lalu menandai entri sebagai sudah disetor dan memastikan status bertahan setelah reload.
-  - [ ] Perf: ukur Largest Contentful Paint pada `/activities/new` di Chromium headless terhadap build lokal; gagal jika melebihi 2,5 detik.
+  - [ ] Unit: tes komponen/helper untuk pencarian Prodi di form Daftar dan validasi form klien.
+  - [ ] Live: tes Playwright di viewport `375x812` mendaftar akun baru via `/register`, mencoba daftar lagi dengan NPM sama (melihat pesan error), masuk `/settings` untuk mengaktifkan nama anonim, lalu keluar dan masuk kembali lewat `/login`.
+  - [ ] Perf: ukur Largest Contentful Paint pada `/register` di Chromium headless terhadap preview lokal; gagal jika melebihi 2,5 detik.
   - [ ] Gerbang review: menunggu review UI dari operator sebelum merge.
 
-## PR-6: Leaderboard, pelacak target SKK, dan lapor entri
+## PR-6: UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official
 
-- [ ] Bergantung pada: `PR-2`, `PR-3`, `PR-4`
+- [ ] Bergantung pada: `PR-2`, `PR-4`, `PR-5`
+- [ ] File yang diubah: `src/app/activities/new/page.tsx`, `src/app/activities/bulk/page.tsx`, `src/app/assistant/page.tsx`, `src/components/RubricPicker.tsx`, `src/components/BulkUploadZone.tsx`, `tests/e2e/submit-and-assistant.spec.ts`
+- [ ] Perubahan: membangun form input ramah HP (`375x812`) dengan rantai dropdown resmi (`Kategori` lalu `Tahun Sertifikat`, lalu untuk Pilihan berlanjut ke `Bidang`, `Kegiatan`, `Tingkat`, dan `Partisipasi`, atau lewat kolom cari cepat) dan dukungan lampiran multi-PDF per kegiatan, halaman **Bulk Upload ke Draft** (`/activities/bulk`) untuk mengunggah banyak sertifikat PDF sekaligus menjadi daftar draft yang tinggal dilengkapi satu per satu, serta halaman **Asisten Input ke Official** (`/assistant`) berisi isian siap salin per kolom sesuai urutan `krs.usk.ac.id/skpi`, syarat penandatangan Tabel 2.1, dan checklist `Sudah disetor`.
+- [ ] Hasil yang terlihat: mahasiswa di layar HP dapat mengunggah banyak sertifikat sekaligus menjadi draft, melengkapinya tanpa membaca PDF panduan, dan menyalin setiap kolom ke web resmi kampus.
+- [ ] Verifikasi:
+  - [ ] Unit: tes komponen untuk penyaringan rantai dropdown `RubricPicker` (termasuk dua baris `Ketua` pada Hibah Pengabdian Internasional ID `237` dan `252`) dan validasi PDF maks 1 MB pada `BulkUploadZone`.
+  - [ ] Live: tes Playwright di viewport `375x812` mengunggah 2 PDF di `/activities/bulk` menjadi 2 draft, melengkapi draft pertama dengan `academicTerm`, membuka `/assistant`, menekan tombol salin pada kolom `Nama Kegiatan` dan `Lokasi Kegiatan`, lalu menandai `Sudah disetor` dan memastikan status bertahan setelah reload.
+  - [ ] Perf: ukur Largest Contentful Paint pada `/activities/new` di Chromium headless terhadap preview lokal; gagal jika melebihi 2,5 detik.
+  - [ ] Gerbang review: menunggu review UI dari operator sebelum merge.
+
+## PR-7: UI Leaderboard, Pelacak SKK Pribadi, dan Lapor Entri
+
+- [ ] Bergantung pada: `PR-2`, `PR-3`, `PR-4`, `PR-5`
 - [ ] File yang diubah: `src/app/leaderboard/page.tsx`, `src/app/dashboard/page.tsx`, `src/app/api/leaderboard/route.ts`, `src/app/api/reports/route.ts`, `tests/e2e/leaderboard.spec.ts`
-- [ ] Perubahan: membangun halaman **Leaderboard** publik (menghitung entri `verified` 100% dan `pending` 50% dengan lencana `Menunggu Verifikasi`, mengecualikan `simulation` dan `rejected`, dengan filter semester, angkatan, prodi, dan semua waktu), dasbor pribadi (menampilkan perbandingan poin terverifikasi, poin menunggu 50%, poin simulasi, progres menuju 125/semester dan 1000 S1 atau 750 D3, serta status 3 kegiatan wajib), dan fitur lapor entri publik yang sama sekali tidak memaparkan tautan berkas bukti di R2.
-- [ ] Hasil yang terlihat: entri `pending` langsung naik peringkat dengan skor 50% dan lencana statusnya, entri `simulation` hanya terlihat oleh pemilik di dasbor pribadi, dan pengguna dapat melaporkan entri mencurigakan tanpa melihat sertifikat milik orang lain.
+- [ ] Perubahan: membangun halaman **Leaderboard** publik (menampilkan `verified` 100% dan `pending` 50% berlabel `Menunggu Verifikasi` dengan batas maks 150 poin `pending` aktif per mahasiswa dan pembekuan akun berpenalti 3 kali ditolak; filter `academicTerm` global, Fakultas/Prodi terstandar, angkatan, dan semua waktu; menghormati `isAnonymousName` dan `hideNpm`), halaman **Dasbor SKK Pribadi** (`/dashboard`: perbandingan poin terverifikasi, poin menunggu, total simulasi, progres menuju `125`/semester dan `1000` S1 atau `750` D3, kelengkapan 3 wajib, syarat ajukan transkrip, serta peringatan 2 semester), dan tombol lapor entri publik tanpa membocorkan file bukti.
+- [ ] Hasil yang terlihat: mahasiswa melihat peringkat adil yang menjaga privasi nama atau NPM sesuai pengaturannya, memantau target SKK pribadi, dan melaporkan entri mencurigakan tanpa bisa melihat file sertifikat orang lain.
 - [ ] Verifikasi:
-  - [ ] Unit: `npx vitest run` memverifikasi rumus peringkat 50% vs 100%, pengecualian status `simulation` dan `rejected`, serta tidak adanya field kunci R2 atau URL file bukti pada payload JSON publik `/api/leaderboard`.
-  - [ ] Live: tes Playwright mengisi data dua mahasiswa (satu hanya punya entri `simulation`, satu punya entri `pending` dan `verified`), memastikan hanya yang punya bukti tampil di `/leaderboard` dengan poin 50% dan 100%, lalu mengirim laporan pada satu entri publik.
-  - [ ] Perf: ukur `GET /api/leaderboard` dengan 5.000 baris entri di D1 lokal; gagal jika p95 melebihi 200 ms.
+  - [ ] Unit: `npx vitest run` memverifikasi cap `pending` 150 poin, pembekuan akun 3x tolak, penyamaran nama saat `isAnonymousName: true`, penyembunyian NPM saat `hideNpm: true`, filter `academicTerm` dan `prodiCode`, serta ketiadaan URL atau kunci penyimpanan berkas pada respons JSON `/api/leaderboard`.
+  - [ ] Live: tes Playwright menyiapkan 3 mahasiswa (simulasi saja, `pending` di atas cap 150 poin dengan nama anonim + `hideNpm: true`, dan `verified` dengan NPM tampil), memverifikasi peringkat dan tampilan privasi di `/leaderboard`, lalu mengirim laporan pada satu entri publik.
+  - [ ] Perf: ukur `GET /api/leaderboard` dengan 5.000 baris entri di D1 lokal (1 warmup + 7 run); gagal jika p95 melebihi 200 ms.
   - [ ] Gerbang review: menunggu review UI dari operator sebelum merge.
 
-## PR-7: Antrean sampling admin dan dashboard moderasi
+## PR-8: Panel Admin, Reset Password/Sengketa NPM, dan Checklist Deploy
 
-- [ ] Bergantung pada: `PR-3`, `PR-6`
-- [ ] File yang diubah: `src/app/admin/queue/page.tsx`, `src/app/api/admin/queue/route.ts`, `src/app/api/admin/moderate/route.ts`, `src/app/api/admin/proofs/[id]/route.ts`, `tests/e2e/admin-moderation.spec.ts`
-- [ ] Perubahan: membangun antrean verifikasi admin yang memprioritaskan entri berbobot `>= 50 SKK`, entri tingkat Nasional atau Internasional, entri yang dilaporkan pengguna, serta sampel acak dari entri `pending` lainnya, lengkap dengan endpoint pratinjau berkas R2 khusus role admin dan aksi setuju (`verified` 100%) atau tolak (`rejected` 0%) yang dicatat ke `moderation_logs`.
-- [ ] Hasil yang terlihat: admin dapat memeriksa berkas bukti, menyetujui entri valid sehingga poinnya naik dari 50% ke 100% di Leaderboard, atau menolak entri curang sehingga poinnya menjadi 0.
+- [ ] Bergantung pada: `PR-3`, `PR-4`, `PR-7`
+- [ ] File yang diubah: `src/app/admin/queue/page.tsx`, `src/app/admin/users/page.tsx`, `src/app/api/admin/queue/route.ts`, `src/app/api/admin/moderate/route.ts`, `src/app/api/admin/proofs/[id]/route.ts`, `src/app/api/admin/users/reset-token/route.ts`, `src/app/api/admin/users/npm/route.ts`, `tests/e2e/admin-moderation.spec.ts`, `DEPLOY.md`
+- [ ] Perubahan: membangun antrean moderasi admin (memprioritaskan entri terlapor, `>= 50 SKK`, tingkat Nasional atau Internasional, akun berbendera penalti 3x, dan sampel acak entri `pending`), pratinjau PDF lewat `StorageAdapter` khusus role `admin`, aksi setuju (`verified` 100%) atau tolak (`rejected` 0% plus tambah `rejectionCount` dan set `pendingBlocked` bila mencapai 3), alat admin di `/admin/users` untuk membuat token reset password sementara dan mengoreksi atau membebaskan NPM sengketa (semua tercatat di `moderation_logs`), serta panduan `DEPLOY.md` berisi langkah login Wrangler, buat D1 remote, isi `ADMIN_EMAILS`, cek aktivasi R2 atau setup Supabase Storage, dan deploy produksi.
+- [ ] Hasil yang terlihat: dua admin awal dapat memverifikasi bukti, membekukan pelaku spam secara otomatis pada penolakan ke-3, membantu mahasiswa yang lupa password atau salah ketik NPM, dan memiliki panduan deploy siap pakai.
 - [ ] Verifikasi:
-  - [ ] Unit: menguji aturan prioritas antrean admin (`reported` lalu `>= 50 SKK` atau Nasional/Internasional lalu sampel acak) dan penolakan akses non-admin dengan HTTP 403.
-  - [ ] Live: tes Playwright login sebagai admin, membuka `/admin/queue`, melihat berkas bukti dari R2 lokal, menyetujui satu entri (memastikan skor naik dari 50% ke 100% di `/leaderboard`), dan menolak satu entri terlapor (memastikan skor turun ke 0).
-  - [ ] Perf: ukur `GET /api/admin/queue` dengan 5.000 entri di D1 lokal; gagal jika p95 melebihi 250 ms.
+  - [ ] Unit: menguji prioritas antrean admin, penolakan non-admin dengan HTTP 403, pemicuan `pendingBlocked` tepat pada penolakan ke-3, pembuatan token reset password sekali pakai, dan pembaruan NPM unik oleh admin.
+  - [ ] Live: tes Playwright login sebagai admin, membuka `/admin/queue`, meninjau berkas PDF dari penyimpanan lokal, menyetujui 1 entri (skor naik ke 100% di `/leaderboard`), menolak 1 entri terlapor, lalu membuat token reset di `/admin/users` dan menggunakannya di `/reset-password`.
+  - [ ] Perf: ukur `GET /api/admin/queue` dengan 5.000 entri di D1 lokal (1 warmup + 7 run); gagal jika p95 melebihi 250 ms.
   - [ ] Gerbang review: menunggu review UI dari operator sebelum merge.
