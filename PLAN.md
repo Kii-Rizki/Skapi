@@ -122,14 +122,14 @@ Bagian fondasi awal dan revisi audit di bawah sudah selesai dibangun pada branch
 
 ## PR-5: UI Landing, Login, Daftar Prodi, Reset Password, dan Pengaturan Privasi
 
-- [ ] Bergantung pada: `PR-3`, `PR-4`
-- [ ] File yang diubah: `src/app/page.tsx`, `src/app/login/page.tsx`, `src/app/register/page.tsx`, `src/app/reset-password/page.tsx`, `src/app/settings/page.tsx`, `src/components/Navbar.tsx`, `tests/e2e/auth-and-privacy.spec.ts`
-- [ ] Perubahan: membangun halaman utama pengenalan Skapi dengan tautan cepat ke Leaderboard dan Daftar, halaman Login (disertai kotak panduan hubungi kontak admin resmi untuk lupa password dan sengketa NPM), halaman Daftar (email bebas, password, NPM wajib unik, dropdown pencarian Prodi USK, angkatan, jenjang `S1` atau `D3`), halaman Reset Password memakai token dari admin, serta halaman Pengaturan Privasi dengan saklar `Samarkan nama di Leaderboard` dan `Sembunyikan NPM dari publik`.
-- [ ] Hasil yang terlihat: mahasiswa baru bisa mendaftar dari HP, masuk akun, dan mengatur sendiri apakah namanya disamarkan atau NPM disembunyikan di Leaderboard.
-- [ ] Verifikasi:
-  - [ ] Unit: tes komponen/helper untuk pencarian Prodi di form Daftar dan validasi form klien.
-  - [ ] Live: tes Playwright di viewport `375x812` mendaftar akun baru via `/register`, mencoba daftar lagi dengan NPM sama (melihat pesan error), masuk `/settings` untuk mengaktifkan nama anonim, lalu keluar dan masuk kembali lewat `/login`.
-  - [ ] Perf: ukur Largest Contentful Paint pada `/register` di Chromium headless terhadap preview lokal; gagal jika melebihi 2,5 detik.
+- [x] Bergantung pada: `PR-3`, `PR-4`
+- [x] File yang diubah: `src/lib/auth-forms.ts`, `src/lib/__tests__/auth-forms.test.ts`, `src/app/globals.css`, `src/app/layout.tsx`, `src/app/page.tsx`, `src/app/login/page.tsx`, `src/app/register/page.tsx`, `src/app/reset-password/page.tsx`, `src/app/settings/page.tsx`, `src/components/Navbar.tsx`, `src/components/LoginForm.tsx`, `src/components/RegisterForm.tsx`, `src/components/ResetPasswordForm.tsx`, `src/components/SettingsClient.tsx`, `tests/e2e/auth-and-privacy.spec.ts`
+- [x] Perubahan: membangun halaman utama pengenalan Skapi dengan tautan cepat ke Leaderboard dan Daftar, halaman Login (disertai kotak panduan hubungi kontak admin resmi untuk lupa password dan sengketa NPM), halaman Daftar (email bebas, password, NPM wajib unik, dropdown pencarian Prodi USK, angkatan, jenjang `S1` atau `D3`), halaman Reset Password memakai token dari admin, serta halaman Pengaturan Privasi dengan saklar `Samarkan nama di Leaderboard` dan `Sembunyikan NPM dari publik`.
+- [x] Hasil yang terlihat: mahasiswa baru bisa mendaftar dari HP (`375x812`) maupun desktop, masuk akun, dan mengatur sendiri apakah namanya disamarkan atau NPM disembunyikan di Leaderboard.
+- [x] Verifikasi:
+  - [x] Unit: `npm test` (6 file, 62 tes lulus, termasuk 11 tes baru di `src/lib/__tests__/auth-forms.test.ts` untuk pencarian Prodi, validasi form, pratinjau anonim, dan pemetaan error Indonesia).
+  - [x] Live: tes Playwright di viewport `375x812` (`4 passed`, 2,7 dtk) dan `desktop` (`4 passed`, 2,4 dtk) pada Wrangler lokal (`127.0.0.1:8787`) mencakup Landing tanpa overflow horizontal, alur daftar via `/register` -> ubah `Samarkan nama di Leaderboard` di `/settings` -> reload -> keluar -> penolakan NPM duplikat -> login ulang lewat `/login`, serta penolakan token tidak valid di `/reset-password`. Build `npm run build:cf` sukses.
+  - [x] Perf: pengukuran Largest Contentful Paint pada `/register` di Chromium headless terhadap preview Wrangler lokal mencatat `84 ms` (mobile `375x812`) dan `76 ms` (desktop), jauh di bawah batas 2,5 detik (`2500 ms`).
   - [ ] Gerbang review: menunggu review UI dari operator sebelum merge.
 
 ## PR-6: UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official
