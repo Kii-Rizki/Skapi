@@ -1,7 +1,8 @@
-import type {
-  StorageAdapter,
-  StorageObject,
-  StoragePutInput,
+import {
+  assertSafeStorageKey,
+  type StorageAdapter,
+  type StorageObject,
+  type StoragePutInput,
 } from "./types";
 
 export interface SupabaseStorageConfig {
@@ -29,13 +30,24 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   private readonly fetchFn: typeof fetch;
 
   constructor(config: SupabaseStorageConfig) {
+    const trimmedBucket = config.bucket.trim();
+    if (
+      trimmedBucket.length === 0 ||
+      trimmedBucket.includes("/") ||
+      trimmedBucket.includes("\\") ||
+      trimmedBucket.includes(".") ||
+      /[\u0000-\u001f\u007f]/.test(trimmedBucket)
+    ) {
+      throw new Error("Invalid Supabase storage bucket name");
+    }
     this.baseUrl = config.url.trim().replace(/\/+$/, "");
     this.serviceRoleKey = config.serviceRoleKey.trim();
-    this.encodedBucket = encodeURIComponent(config.bucket.trim());
+    this.encodedBucket = encodeURIComponent(trimmedBucket);
     this.fetchFn = config.fetchFn ?? fetch;
   }
 
   private buildObjectUrl(key: string): string {
+    assertSafeStorageKey(key);
     return `${this.baseUrl}/storage/v1/object/${this.encodedBucket}/${encodeObjectKey(key)}`;
   }
 

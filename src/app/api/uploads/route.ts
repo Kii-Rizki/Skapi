@@ -39,18 +39,25 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const rawFiles = await extractUploadFilesFromFormData(formData);
-  const storage = createStorageAdapter(env);
-  const result = await uploadProofsToActivity(
-    db,
-    storage,
-    user.id,
-    activityEntryId.trim(),
-    rawFiles
-  );
+  try {
+    const storage = createStorageAdapter(env);
+    const result = await uploadProofsToActivity(
+      db,
+      storage,
+      user.id,
+      activityEntryId.trim(),
+      rawFiles
+    );
 
-  if (!result.ok) {
-    return Response.json({ error: result.error }, { status: result.status });
+    if (!result.ok) {
+      return Response.json({ error: result.error }, { status: result.status });
+    }
+
+    return Response.json({ activity: result.data }, { status: 201 });
+  } catch {
+    return Response.json(
+      { error: "Storage or database operation failed" },
+      { status: 500 }
+    );
   }
-
-  return Response.json({ activity: result.data }, { status: 201 });
 }

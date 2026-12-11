@@ -1,4 +1,10 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable(
   "users",
@@ -106,7 +112,7 @@ export const proofFiles = sqliteTable(
   },
   (table) => [
     index("proof_files_activity_entry_id_idx").on(table.activityEntryId),
-    index("proof_files_user_sha256_idx").on(table.userId, table.sha256),
+    uniqueIndex("proof_files_user_sha256_uidx").on(table.userId, table.sha256),
   ]
 );
 

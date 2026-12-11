@@ -450,6 +450,17 @@ function createFakeActivitiesDb(): AppDatabase & {
     insert: (table: unknown) => ({
       values: async (row: Record<string, unknown>) => {
         const store = getStore(table);
+        if (table === proofFiles) {
+          const dup = store.find(
+            (existing) =>
+              existing.userId === row.userId && existing.sha256 === row.sha256
+          );
+          if (dup) {
+            throw new Error(
+              "UNIQUE constraint failed: proof_files.user_id, proof_files.sha256"
+            );
+          }
+        }
         store.push({ ...row });
       },
     }),
@@ -717,6 +728,30 @@ describe("Activity and PDF validation", () => {
         bytes: makePdfBytes("ok"),
       }).ok
     ).toBe(true);
+
+    expect(
+      validatePdfUploadFile({
+        name: "cert.pdf",
+        type: "application/pdf; charset=utf-8",
+        bytes: makePdfBytes("ok-charset"),
+      }).ok
+    ).toBe(true);
+
+    expect(
+      validatePdfUploadFile({
+        name: "empty-mime.pdf",
+        type: "",
+        bytes: makePdfBytes("empty-mime"),
+      }).ok
+    ).toBe(false);
+
+    expect(
+      validatePdfUploadFile({
+        name: "evil.html",
+        type: "application/pdf",
+        bytes: makePdfBytes("evil-html"),
+      }).ok
+    ).toBe(false);
 
     expect(
       validatePdfUploadFile({
@@ -994,6 +1029,36 @@ describe("Activities, Uploads, Bulk-Draft, and Autocomplete API routes", () => {
     };
     const draftId = bulkJson.activities[0].id;
 
+    const draftEditRes = await patchActivityById(
+      new Request(`http://localhost/api/activities/${draftId}`, {
+        method: "PATCH",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          catalogKey: "pilihan:4:9:1:237",
+          tahunAjaran: 2025,
+          academicTerm: "2025-genap",
+          semesterIndex: 4,
+          namaKegiatan: "Hibah Pengabdian USK",
+          lokasi: "Banda Aceh",
+        }),
+      }),
+      { params: Promise.resolve({ id: draftId }) }
+    );
+    expect(draftEditRes.status).toBe(200);
+    const draftEditedJson = (await draftEditRes.json()) as {
+      activity: {
+        trustStatus: string;
+        bobot: number;
+        partisipasiId: number;
+      };
+    };
+    expect(draftEditedJson.activity.trustStatus).toBe("draft");
+    expect(draftEditedJson.activity.bobot).toBe(70);
+    expect(draftEditedJson.activity.partisipasiId).toBe(237);
+
     const completeDraftRes = await patchActivityById(
       new Request(`http://localhost/api/activities/${draftId}`, {
         method: "PATCH",
@@ -1008,6 +1073,7 @@ describe("Activities, Uploads, Bulk-Draft, and Autocomplete API routes", () => {
           semesterIndex: 4,
           namaKegiatan: "Hibah Pengabdian USK",
           lokasi: "Banda Aceh",
+          trustStatus: "pending",
         }),
       }),
       { params: Promise.resolve({ id: draftId }) }
@@ -1276,6 +1342,27 @@ describe("Activities, Uploads, Bulk-Draft, and Autocomplete API routes", () => {
     expect(partialJson.activity.trustStatus).toBe("draft");
     expect(partialJson.activity.namaKegiatan).toBe("Kegiatan Draft Updated");
 
+    // Partial draft edit without trustStatus preserves draft even with incomplete fields
+    const partialLokasiPatch = await patchActivityById(
+      new Request(`http://localhost/api/activities/${draftId}`, {
+        method: "PATCH",
+        headers: {
+          Cookie: cookieHeader,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          lokasi: "USK",
+        }),
+      }),
+      { params: Promise.resolve({ id: draftId }) }
+    );
+    expect(partialLokasiPatch.status).toBe(200);
+    const partialLokasiJson = (await partialLokasiPatch.json()) as {
+      activity: { trustStatus: string; lokasi: string };
+    };
+    expect(partialLokasiJson.activity.trustStatus).toBe("draft");
+    expect(partialLokasiJson.activity.lokasi).toBe("USK");
+
     // Completing draft without required fields fails with 400
     const incompleteComplete = await patchActivityById(
       new Request(`http://localhost/api/activities/${draftId}`, {
@@ -1286,6 +1373,7 @@ describe("Activities, Uploads, Bulk-Draft, and Autocomplete API routes", () => {
         },
         body: JSON.stringify({
           lokasi: "USK",
+          trustStatus: "pending",
         }),
       }),
       { params: Promise.resolve({ id: draftId }) }

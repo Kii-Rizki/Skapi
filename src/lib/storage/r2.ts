@@ -1,7 +1,8 @@
-import type {
-  StorageAdapter,
-  StorageObject,
-  StoragePutInput,
+import {
+  assertSafeStorageKey,
+  type StorageAdapter,
+  type StorageObject,
+  type StoragePutInput,
 } from "./types";
 
 /**
@@ -13,6 +14,7 @@ export class R2StorageAdapter implements StorageAdapter {
   constructor(private readonly bucket: R2Bucket) {}
 
   async put(input: StoragePutInput): Promise<void> {
+    assertSafeStorageKey(input.key);
     await this.bucket.put(input.key, input.body, {
       httpMetadata: { contentType: input.contentType },
       customMetadata: input.customMetadata,
@@ -20,6 +22,7 @@ export class R2StorageAdapter implements StorageAdapter {
   }
 
   async get(key: string): Promise<StorageObject | null> {
+    assertSafeStorageKey(key);
     const obj = await this.bucket.get(key);
     if (!obj) {
       return null;
@@ -34,6 +37,7 @@ export class R2StorageAdapter implements StorageAdapter {
   }
 
   async delete(key: string): Promise<void> {
+    assertSafeStorageKey(key);
     await this.bucket.delete(key);
   }
 }

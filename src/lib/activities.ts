@@ -16,7 +16,7 @@ import type {
   TrustStatus,
 } from "@/domain/skpi/types";
 import type { ValidationResult } from "@/lib/auth";
-import type { StorageAdapter } from "@/lib/storage";
+import { assertSafeStorageKey, type StorageAdapter } from "@/lib/storage";
 
 export const MAX_NAMA_KEGIATAN_LENGTH = 250;
 export const MAX_LOKASI_LENGTH = 490;
@@ -26,6 +26,9 @@ export const MIN_SEMESTER_INDEX = 1;
 export const MAX_SEMESTER_INDEX = 14;
 export const MAX_PROOF_FILE_BYTES = 1_048_576;
 export const MAX_FILES_PER_UPLOAD = 20;
+export const MAX_D1_IN_ARRAY_CHUNK = 80;
+
+const SAFE_STORAGE_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
 
 const PDF_MAGIC_BYTES = [0x25, 0x50, 0x44, 0x46, 0x2d] as const; // %PDF-
 const ALLOWED_PDF_MIME_TYPES = new Set(["application/pdf", "application/x-pdf"]);
@@ -110,7 +113,7 @@ export interface AutocompleteSuggestion {
   count: number;
 }
 
-export type ServiceErrorStatus = 400 | 404 | 409;
+export type ServiceErrorStatus = 400 | 404 | 409 | 500;
 
 export type ServiceResult<T> =
   | { ok: true; data: T }
@@ -118,6 +121,29 @@ export type ServiceResult<T> =
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isProofSha256UniqueError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current !== null && current !== undefined; depth += 1) {
+    const message =
+      current instanceof Error
+        ? current.message
+        : isRecord(current) && typeof current.message === "string"
+          ? current.message
+          : null;
+    if (message !== null) {
+      const lower = message.toLowerCase();
+      if (
+        lower.includes("unique") &&
+        (lower.includes("proof_files") || lower.includes("sha256"))
+      ) {
+        return true;
+      }
+    }
+    current = isRecord(current) ? current.cause : undefined;
+  }
+  return false;
 }
 
 function parseIntInRange(
@@ -228,7 +254,7 @@ export function isPdfMagicHeader(bytes: Uint8Array): boolean {
 }
 
 /**
- * Validate a single PDF upload file (size <= 1 MB, PDF MIME type if provided, and %PDF- magic header).
+ * Validate a single PDF upload file (size <= 1 MB, PDF MIME type, .pdf extension, and %PDF- magic header).
  */
 export function validatePdfUploadFile(
   file: RawUploadFile
@@ -243,14 +269,22 @@ export function validatePdfUploadFile(
     };
   }
 
-  const normalizedType = file.type.trim().toLowerCase();
+  const baseMimeType = file.type.split(";")[0].trim().toLowerCase();
   if (
-    normalizedType.length > 0 &&
-    !ALLOWED_PDF_MIME_TYPES.has(normalizedType)
+    baseMimeType.length === 0 ||
+    !ALLOWED_PDF_MIME_TYPES.has(baseMimeType)
   ) {
     return {
       ok: false,
       error: "Invalid file type; only PDF files (application/pdf) are allowed",
+    };
+  }
+
+  const originalFilename = extractBaseFilename(file.name);
+  if (originalFilename.length === 0 || !/\.pdf$/i.test(originalFilename)) {
+    return {
+      ok: false,
+      error: "Invalid filename; a .pdf extension is required",
     };
   }
 
@@ -261,7 +295,6 @@ export function validatePdfUploadFile(
     };
   }
 
-  const originalFilename = extractBaseFilename(file.name) || "document.pdf";
   return {
     ok: true,
     data: {
@@ -302,7 +335,15 @@ export function suggestActivityNameFromFilename(filename: string): string {
 }
 
 export function buildProofStorageKey(userId: string, proofId: string): string {
-  return `proofs/${userId}/${proofId}.pdf`;
+  if (!SAFE_STORAGE_ID_REGEX.test(userId)) {
+    throw new Error("Invalid userId for proof storage key");
+  }
+  if (!SAFE_STORAGE_ID_REGEX.test(proofId)) {
+    throw new Error("Invalid proofId for proof storage key");
+  }
+  const key = `proofs/${userId}/${proofId}.pdf`;
+  assertSafeStorageKey(key);
+  return key;
 }
 
 export async function extractUploadFilesFromFormData(
@@ -605,22 +646,26 @@ async function attachProofs(
   }
 
   const entryIds = entries.map((entry) => entry.id);
-  const proofs = await db
-    .select()
-    .from(proofFiles)
-    .where(
-      and(
-        eq(proofFiles.userId, userId),
-        inArray(proofFiles.activityEntryId, entryIds)
-      )
-    )
-    .orderBy(asc(proofFiles.createdAt));
-
   const proofsByActivity = new Map<string, PublicProofFile[]>();
-  for (const proof of proofs) {
-    const list = proofsByActivity.get(proof.activityEntryId) ?? [];
-    list.push(toPublicProofFile(proof));
-    proofsByActivity.set(proof.activityEntryId, list);
+
+  for (let i = 0; i < entryIds.length; i += MAX_D1_IN_ARRAY_CHUNK) {
+    const chunk = entryIds.slice(i, i + MAX_D1_IN_ARRAY_CHUNK);
+    const proofs = await db
+      .select()
+      .from(proofFiles)
+      .where(
+        and(
+          eq(proofFiles.userId, userId),
+          inArray(proofFiles.activityEntryId, chunk)
+        )
+      )
+      .orderBy(asc(proofFiles.createdAt));
+
+    for (const proof of proofs) {
+      const list = proofsByActivity.get(proof.activityEntryId) ?? [];
+      list.push(toPublicProofFile(proof));
+      proofsByActivity.set(proof.activityEntryId, list);
+    }
   }
 
   return entries.map((entry) => ({
@@ -841,6 +886,15 @@ export async function updateUserActivity(
       : { ok: false, status: 404, error: "Activity not found" };
   }
 
+  if (existing.trustStatus === "rejected" && patch.trustStatus !== undefined) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        "Rejected activities cannot change status directly; upload a new proof PDF instead",
+    };
+  }
+
   const mergedTahunAjaran = patch.tahunAjaran ?? existing.tahunAjaran;
   const mergedAcademicTerm = patch.academicTerm ?? existing.academicTerm;
   const mergedSemesterIndex = patch.semesterIndex ?? existing.semesterIndex;
@@ -850,7 +904,10 @@ export async function updateUserActivity(
   const mergedSudahInputResmi =
     patch.sudahInputResmi ?? existing.sudahInputResmi;
 
-  if (existing.trustStatus === "draft" && patch.trustStatus === "draft") {
+  if (
+    existing.trustStatus === "draft" &&
+    (patch.trustStatus === undefined || patch.trustStatus === "draft")
+  ) {
     const updates: Partial<typeof activityEntries.$inferInsert> = {
       tahunAjaran: mergedTahunAjaran,
       academicTerm: mergedAcademicTerm,
@@ -931,15 +988,7 @@ export async function updateUserActivity(
     };
   }
 
-  let nextStatus: TrustStatus;
-  if (existing.trustStatus === "draft") {
-    nextStatus =
-      proofCount > 0 && patch.trustStatus !== "simulation"
-        ? "pending"
-        : "simulation";
-  } else {
-    nextStatus = patch.trustStatus ?? existing.trustStatus;
-  }
+  const nextStatus: TrustStatus = patch.trustStatus ?? existing.trustStatus;
 
   await db
     .update(activityEntries)
@@ -1008,17 +1057,36 @@ export async function deleteUserActivity(
     );
 
   if (proofs.length > 0) {
-    await Promise.allSettled(
+    const results = await Promise.allSettled(
       proofs.map((proof) => storage.delete(proof.r2Key))
     );
-    await db
-      .delete(proofFiles)
-      .where(
-        and(
-          eq(proofFiles.activityEntryId, activityId),
-          eq(proofFiles.userId, userId)
-        )
-      );
+    const succeededProofIds: string[] = [];
+    let failedCount = 0;
+
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        succeededProofIds.push(proofs[index].id);
+      } else {
+        failedCount += 1;
+      }
+    });
+
+    for (let i = 0; i < succeededProofIds.length; i += MAX_D1_IN_ARRAY_CHUNK) {
+      const chunk = succeededProofIds.slice(i, i + MAX_D1_IN_ARRAY_CHUNK);
+      await db
+        .delete(proofFiles)
+        .where(
+          and(eq(proofFiles.userId, userId), inArray(proofFiles.id, chunk))
+        );
+    }
+
+    if (failedCount > 0) {
+      return {
+        ok: false,
+        status: 500,
+        error: "Failed to delete proof files from storage; please retry",
+      };
+    }
   }
 
   await db
@@ -1168,6 +1236,24 @@ export async function uploadProofsToActivity(
       });
       insertedProofIds.push(proofId);
     }
+
+    if (
+      existing.trustStatus === "simulation" ||
+      existing.trustStatus === "rejected"
+    ) {
+      await db
+        .update(activityEntries)
+        .set({
+          trustStatus: "pending",
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(activityEntries.id, activityId),
+            eq(activityEntries.userId, userId)
+          )
+        );
+    }
   } catch (error) {
     if (insertedProofIds.length > 0) {
       await db
@@ -1183,25 +1269,14 @@ export async function uploadProofsToActivity(
     if (uploadedKeys.length > 0) {
       await Promise.allSettled(uploadedKeys.map((k) => storage.delete(k)));
     }
+    if (isProofSha256UniqueError(error)) {
+      return {
+        ok: false,
+        status: 409,
+        error: "Duplicate PDF file already uploaded by this user",
+      };
+    }
     throw error;
-  }
-
-  if (
-    existing.trustStatus === "simulation" ||
-    existing.trustStatus === "rejected"
-  ) {
-    await db
-      .update(activityEntries)
-      .set({
-        trustStatus: "pending",
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(activityEntries.id, activityId),
-          eq(activityEntries.userId, userId)
-        )
-      );
   }
 
   const updated = await getUserActivityById(db, userId, activityId);
@@ -1322,6 +1397,13 @@ export async function bulkUploadDrafts(
     }
     if (uploadedKeys.length > 0) {
       await Promise.allSettled(uploadedKeys.map((k) => storage.delete(k)));
+    }
+    if (isProofSha256UniqueError(error)) {
+      return {
+        ok: false,
+        status: 409,
+        error: "Duplicate PDF file already uploaded by this user",
+      };
     }
     throw error;
   }

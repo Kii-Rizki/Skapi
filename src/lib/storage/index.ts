@@ -15,6 +15,7 @@ export type {
   SupabaseStorageConfig,
 };
 export { R2StorageAdapter, SupabaseStorageAdapter };
+export { assertSafeStorageKey } from "./types";
 
 const DEFAULT_SUPABASE_BUCKET = "skapi-proofs";
 

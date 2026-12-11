@@ -98,11 +98,18 @@ export async function DELETE(
     return Response.json({ error: "Activity ID is required" }, { status: 400 });
   }
 
-  const storage = createStorageAdapter(env);
-  const result = await deleteUserActivity(db, storage, user.id, id);
-  if (!result.ok) {
-    return Response.json({ error: result.error }, { status: result.status });
-  }
+  try {
+    const storage = createStorageAdapter(env);
+    const result = await deleteUserActivity(db, storage, user.id, id);
+    if (!result.ok) {
+      return Response.json({ error: result.error }, { status: result.status });
+    }
 
-  return Response.json({ deletedId: result.data.deletedId }, { status: 200 });
+    return Response.json({ deletedId: result.data.deletedId }, { status: 200 });
+  } catch {
+    return Response.json(
+      { error: "Storage or database operation failed" },
+      { status: 500 }
+    );
+  }
 }

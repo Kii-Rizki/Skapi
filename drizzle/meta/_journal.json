@@ -15,6 +15,13 @@
       "when": 1797011652946,
       "tag": "0001_known_captain_midlands",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797016743369,
+      "tag": "0002_milky_falcon",
+      "breakpoints": true
     }
   ]
 }

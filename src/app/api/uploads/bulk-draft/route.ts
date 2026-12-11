@@ -44,18 +44,25 @@ export async function POST(request: Request): Promise<Response> {
     semesterIndex: parseOptionalNumberField(formData.get("semesterIndex")),
   };
 
-  const storage = createStorageAdapter(env);
-  const result = await bulkUploadDrafts(
-    db,
-    storage,
-    user.id,
-    rawFiles,
-    defaults
-  );
+  try {
+    const storage = createStorageAdapter(env);
+    const result = await bulkUploadDrafts(
+      db,
+      storage,
+      user.id,
+      rawFiles,
+      defaults
+    );
 
-  if (!result.ok) {
-    return Response.json({ error: result.error }, { status: result.status });
+    if (!result.ok) {
+      return Response.json({ error: result.error }, { status: result.status });
+    }
+
+    return Response.json({ activities: result.data }, { status: 201 });
+  } catch {
+    return Response.json(
+      { error: "Storage or database operation failed" },
+      { status: 500 }
+    );
   }
-
-  return Response.json({ activities: result.data }, { status: 201 });
 }
