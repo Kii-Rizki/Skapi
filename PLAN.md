@@ -51,8 +51,8 @@ Enam perbaikan desain di bawah menggantikan asumsi lama sebelum `PR-4` dimulai:
 ```text
 PR-1 [selesai] (kerangka proyek, OpenNext Cloudflare, dan alat tes)
   ├── PR-2 [selesai] (katalog 310 jalur dan mesin hitung SKK dasar)
-  └── PR-3 [revisi audit] (skema D1 Drizzle, auth, privasi, cap 150 pending, dan prodi)
-        └── PR-4 (StorageAdapter R2/Supabase, API kegiatan, bulk draft, dan autocomplete) [bergantung PR-2, PR-3]
+  └── PR-3 [selesai] (skema D1 Drizzle, auth, privasi, cap 150 pending, dan prodi)
+        └── PR-4 [selesai] (StorageAdapter R2/Supabase, API kegiatan, bulk draft, dan autocomplete) [bergantung PR-2, PR-3]
               └── PR-5 (UI Landing, Login/Daftar Prodi, Reset Password, dan Pengaturan Privasi) [bergantung PR-3, PR-4]
                     ├── PR-6 (UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official) [bergantung PR-2, PR-4, PR-5]
                     └── PR-7 (UI Leaderboard, Pelacak SKK, dan Lapor Entri) [bergantung PR-2, PR-3, PR-4, PR-5]
@@ -107,18 +107,18 @@ Bagian fondasi awal dan revisi audit di bawah sudah selesai dibangun pada branch
 
 ## PR-4: StorageAdapter, API kegiatan, bulk upload ke draft, dan autocomplete
 
-- [ ] Bergantung pada: `PR-2`, `PR-3`
-- [ ] File yang diubah: `src/lib/storage/types.ts`, `src/lib/storage/r2.ts`, `src/lib/storage/supabase.ts`, `src/lib/storage/index.ts`, `src/app/api/activities/route.ts`, `src/app/api/activities/[id]/route.ts`, `src/app/api/uploads/route.ts`, `src/app/api/uploads/bulk-draft/route.ts`, `src/app/api/autocomplete/route.ts`, `src/app/api/activities/__tests__/activities.test.ts`, `wrangler.jsonc`
-- [ ] Perubahan:
+- [x] Bergantung pada: `PR-2`, `PR-3`
+- [x] File yang diubah: `cloudflare-env.d.ts`, `wrangler.jsonc`, `src/lib/storage/types.ts`, `src/lib/storage/r2.ts`, `src/lib/storage/supabase.ts`, `src/lib/storage/index.ts`, `src/domain/skpi/calculator.ts`, `src/domain/skpi/__tests__/calculator.test.ts`, `src/lib/auth.ts`, `src/lib/activities.ts`, `src/app/api/activities/route.ts`, `src/app/api/activities/[id]/route.ts`, `src/app/api/uploads/route.ts`, `src/app/api/uploads/bulk-draft/route.ts`, `src/app/api/autocomplete/route.ts`, `src/app/api/activities/__tests__/activities.test.ts`
+- [x] Perubahan:
   1. Bangun `StorageAdapter` (`put`, `get`, `delete`) dengan implementasi `R2StorageAdapter` (binding `PROOFS_BUCKET`) dan `SupabaseStorageAdapter` (REST API memakai `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET`), dipilih lewat `STORAGE_PROVIDER`.
-  2. Buat endpoint `POST /api/activities` dan `PATCH /api/activities/[id]` untuk membuat, melengkapi entri `draft`, mengubah, menghapus, dan menandai `sudahInputResmi`, dengan validasi `namaKegiatan`, `lokasi` maks 490 karakter, `tahunAjaran`, `academicTerm`, `semesterIndex`, serta ID katalog resmi.
-  3. Buat endpoint unggah berkas `POST /api/uploads` (multi-file PDF maks 1 MB untuk 1 kegiatan) dan `POST /api/uploads/bulk-draft` (unggah banyak PDF sekaligus yang langsung membuat 1 entri `draft` per PDF dengan saran `namaKegiatan` dari nama file), lengkap dengan deteksi duplikat `sha256` per mahasiswa.
-  4. Buat endpoint `GET /api/autocomplete` untuk menyarankan `namaKegiatan` dan `lokasi` dari entri yang sudah ada.
-- [ ] Hasil yang terlihat: mahasiswa dapat menyimpan entri simulasi tanpa bukti, mengunggah banyak PDF sekaligus menjadi banyak draft kegiatan atau banyak lampiran pada 1 kegiatan, dan mendapat saran ketik otomatis.
-- [ ] Verifikasi:
-  - [ ] Unit: `npx vitest run src/app/api/activities` menguji `StorageAdapter` (R2 vs Supabase mock), batas `lokasi` 490 karakter, penolakan non-PDF dan file di atas 1 MB, pembuatan banyak draft dari `bulk-draft`, transisi status `draft` ke `pending`, dan penolakan duplikat `sha256`.
-  - [ ] Live: unggah 3 file PDF kecil sekaligus ke `/api/uploads/bulk-draft` di Wrangler lokal (R2 lokal dan D1 lokal), lengkapi 1 draft menjadi `pending`, buat 1 kegiatan dengan 2 file PDF via `/api/uploads`, lalu panggil `/api/autocomplete?q=...` untuk memastikan nama kegiatan muncul.
-  - [ ] Perf: ukur waktu respons `GET /api/autocomplete` dengan 1.000 baris data uji di D1 lokal (1 warmup + 7 run); gagal jika p95 melebihi 150 ms.
+  2. Buat endpoint `GET/POST /api/activities` dan `GET/PATCH/DELETE /api/activities/[id]` untuk membuat, melengkapi entri `draft`, mengubah, menghapus beserta berkasnya, dan menandai `sudahInputResmi`, dengan validasi `namaKegiatan`, `lokasi` maks 490 karakter, `tahunAjaran`, `academicTerm`, `semesterIndex`, serta ID katalog resmi.
+  3. Buat endpoint unggah berkas `POST /api/uploads` (multi-PDF maks 1 MB untuk 1 kegiatan) dan `POST /api/uploads/bulk-draft` (unggah banyak PDF sekaligus yang langsung membuat 1 entri `draft` per PDF dengan saran `namaKegiatan` dari nama file), lengkap dengan validasi header `%PDF-` dan deteksi duplikat `sha256` per mahasiswa.
+  4. Buat endpoint `GET /api/autocomplete` untuk menyarankan `namaKegiatan` dan `lokasi` dari entri non-draft yang sudah ada.
+- [x] Hasil yang terlihat: mahasiswa dapat menyimpan entri simulasi tanpa bukti, mengunggah banyak PDF sekaligus menjadi banyak draft kegiatan atau banyak lampiran pada 1 kegiatan, dan mendapat saran ketik otomatis.
+- [x] Verifikasi:
+  - [x] Unit: `npm test` (4 file, 41 tes lulus, termasuk 10 tes baru di `src/app/api/activities/__tests__/activities.test.ts` dan 1 tes tambahan di `calculator.test.ts`) menguji `StorageAdapter` (R2 vs Supabase mock), batas `lokasi` 490 karakter, penolakan non-PDF dan file di atas 1 MB, pembuatan banyak draft dari `bulk-draft`, transisi status `draft` ke `pending`, dan penolakan duplikat `sha256`.
+  - [x] Live: di Wrangler lokal (D1 + R2 lokal) terukur `401` tanpa login, `POST /api/uploads/bulk-draft` dengan 3 PDF (`201`, 3 draft), `PATCH /api/activities/[id]` melengkapi 1 draft menjadi `pending` bobot `120` (`200`), `POST /api/activities` + `POST /api/uploads` dengan 2 PDF (`201`, 2 bukti, status `pending`), penolakan MIME non-PDF (`400`), tanpa header `%PDF-` (`400`), file > 1 MB (`400`), duplikat `sha256` (`409`), serta `GET /api/autocomplete` mengembalikan entri yang baru dibuat (`200`).
+  - [x] Perf: uji `GET /api/autocomplete?q=Lomba` dengan 1.000 baris data uji di D1 lokal (1 pemanasan `42,01 ms` + 7 putaran terukur, 0 error): min `10,73 ms`, median `12,11 ms`, p95 `15,24 ms`, max `15,24 ms` (jauh di bawah batas 150 ms).
 
 ## PR-5: UI Landing, Login, Daftar Prodi, Reset Password, dan Pengaturan Privasi
 

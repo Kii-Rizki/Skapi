@@ -157,8 +157,25 @@ export function summarizeStudentSkk(
   const scoredEntries: ScoredActivity[] = [];
 
   for (const entry of entries) {
+    const expired = isExpiredForOfficialClaim(
+      entry.semesterIndex,
+      options.currentSemesterIndex,
+    );
     const item = CATALOG_BY_KEY.get(entry.catalogKey);
     if (!item) {
+      if (entry.status === "draft") {
+        draftCount += 1;
+        scoredEntries.push({
+          catalogKey: entry.catalogKey,
+          kategori: "pilihan",
+          status: "draft",
+          basePoints: 0,
+          leaderboardPoints: 0,
+          simulationPoints: 0,
+          isExpiredForOfficialClaim: expired,
+        });
+        continue;
+      }
       throw new Error(`Unknown SKPI catalogKey: ${entry.catalogKey}`);
     }
 
@@ -170,10 +187,6 @@ export function summarizeStudentSkk(
     const simulationPoints = calculateSimulationPoints(
       basePoints,
       entry.status,
-    );
-    const expired = isExpiredForOfficialClaim(
-      entry.semesterIndex,
-      options.currentSemesterIndex,
     );
 
     if (entry.status === "draft") {

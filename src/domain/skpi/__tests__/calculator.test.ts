@@ -295,6 +295,30 @@ describe("SKK calculation engine", () => {
     expect(calculateSimulationPoints(120, "draft")).toBe(0);
   });
 
+  it("handles draft entries with empty or unresolved catalogKey as 0 points without throwing", () => {
+    const summary = summarizeStudentSkk(
+      [
+        { catalogKey: "", status: "draft", semesterIndex: 1 },
+        { catalogKey: buildWajibKey(1), status: "verified", semesterIndex: 5 },
+      ],
+      { jenjang: "S1", currentSemesterIndex: 5 },
+    );
+
+    expect(summary.draftCount).toBe(1);
+    expect(summary.verifiedTotal).toBe(10);
+    expect(summary.leaderboardTotal).toBe(10);
+    expect(summary.simulationTotal).toBe(10);
+    expect(summary.scoredEntries[0]).toEqual({
+      catalogKey: "",
+      kategori: "pilihan",
+      status: "draft",
+      basePoints: 0,
+      leaderboardPoints: 0,
+      simulationPoints: 0,
+      isExpiredForOfficialClaim: true,
+    });
+  });
+
   it("caps active pending leaderboard points at 150 across overall and current semester totals", () => {
     const ketuaInt = "pilihan:1:1:1:1"; // bobot 120 -> 60 half pts
     expect(MAX_ACTIVE_PENDING_LEADERBOARD_POINTS).toBe(150);

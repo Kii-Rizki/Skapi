@@ -714,6 +714,19 @@ export async function getAuthenticatedUser(
   return toPublicUser(match.user);
 }
 
+export async function authenticateRequest(
+  db: AppDatabase,
+  request: Request
+): Promise<PublicUser | null> {
+  const token = extractSessionTokenFromCookieHeader(
+    request.headers.get("cookie")
+  );
+  if (!token) {
+    return null;
+  }
+  return getAuthenticatedUser(db, token);
+}
+
 export async function logoutSession(
   db: AppDatabase,
   sessionToken: string
