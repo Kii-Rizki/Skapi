@@ -81,14 +81,14 @@ Pasangan PR yang dapat dikerjakan paralel:
 
 ## PR-3: Skema D1 Drizzle dan batas autentikasi
 
-- [ ] Bergantung pada: `PR-1`
-- [ ] File yang diubah: `drizzle.config.ts`, `src/db/index.ts`, `src/db/schema.ts`, `drizzle/0000_init.sql`, `src/lib/auth.ts`, `src/app/api/auth/**`, `src/lib/__tests__/auth.test.ts`
-- [ ] Perubahan: mendefinisikan tabel Drizzle untuk Cloudflare D1 (`users` dengan `npm` bersifat `NOT NULL` dan `UNIQUE`, prodi, angkatan, jenjang `S1` atau `D3`, dan `role`; `activity_entries` dengan kolom form resmi, ID katalog, status verifikasi `simulation`, `pending`, `verified`, `rejected`, serta penanda `sudah_input_resmi`; `proof_files` dengan kunci objek R2 dan hash `sha256`; `entry_reports`; `moderation_logs`), menerapkan migrasi D1 lokal, dan menambahkan batas autentikasi sesi (login bebas email tanpa wajib email kampus, penetapan role `admin` otomatis berdasarkan `ADMIN_EMAILS`).
-- [ ] Hasil yang terlihat: migrasi D1 lokal berjalan bersih tanpa galat dan permintaan tanpa sesi ke rute terlindungi mengembalikan HTTP 401.
-- [ ] Verifikasi:
-  - [ ] Unit: `npx vitest run src/lib/__tests__/auth.test.ts` menguji validasi token sesi, format NPM, penolakan pendaftaran jika `npm` sudah dipakai pengguna lain, penerimaan email non-kampus, penetapan role admin dari `ADMIN_EMAILS`, dan pilihan jenjang `S1` atau `D3`.
-  - [ ] Live: terapkan migrasi dengan `npx wrangler d1 migrations apply --local`, jalankan server lokal, lalu akses rute terlindungi tanpa cookie untuk memastikan respons HTTP 401.
-  - [ ] Perf: ukur waktu kueri pencarian pengguna pada kolom terindeks `users.id` di D1 lokal; gagal jika melebihi 50 ms.
+- [x] Bergantung pada: `PR-1`
+- [x] File yang diubah: `drizzle.config.ts`, `cloudflare-env.d.ts`, `package.json`, `package-lock.json`, `wrangler.jsonc`, `src/db/index.ts`, `src/db/schema.ts`, `drizzle/0000_certain_peter_quill.sql`, `drizzle/meta/*`, `src/lib/auth.ts`, `src/app/api/auth/**`, `src/lib/__tests__/auth.test.ts`
+- [x] Perubahan: mendefinisikan tabel Drizzle untuk Cloudflare D1 (`users` dengan `npm` bersifat `NOT NULL` dan `UNIQUE`, prodi, angkatan, jenjang `S1` atau `D3`, dan `role`; `sessions`; `activity_entries` dengan kolom form resmi, ID katalog, status verifikasi `simulation`, `pending`, `verified`, `rejected`, serta penanda `sudah_input_resmi`; `proof_files` dengan kunci objek R2 dan hash `sha256`; `entry_reports`; `moderation_logs`), menerapkan migrasi D1 lokal, dan menambahkan batas autentikasi sesi (login bebas email tanpa wajib email kampus, penetapan role `admin` otomatis berdasarkan `ADMIN_EMAILS`).
+- [x] Hasil yang terlihat: migrasi D1 lokal berjalan bersih tanpa galat dan permintaan tanpa sesi ke rute terlindungi mengembalikan HTTP 401.
+- [x] Verifikasi:
+  - [x] Unit: `npx vitest run src/lib/__tests__/auth.test.ts` menguji validasi token sesi, format NPM, penolakan pendaftaran jika `npm` sudah dipakai pengguna lain, penerimaan email non-kampus, penetapan role admin dari `ADMIN_EMAILS`, dan pilihan jenjang `S1` atau `D3` (10 tes lulus; total `npm test` 20 tes lulus).
+  - [x] Live: terapkan migrasi dengan `npm run db:migrate:local` (`0000_certain_peter_quill.sql` bersih), jalankan Wrangler lokal, lalu uji `GET /api/auth/me` tanpa cookie (`401`), `POST /api/auth/register` pakai Gmail (`201`), daftar ulang NPM sama (`409`), dan `GET /api/auth/me` bersesi (`200`).
+  - [x] Perf: ukur waktu kueri sesi dan `users.id` lewat `GET /api/auth/me` di Wrangler D1 lokal (1 warmup + 7 run, 0 error); hasil terukur lewat `curl` adalah min `9,2 ms`, median `10,1 ms`, max `38,3 ms` (waktu server Wrangler `8` sampai `12 ms`), di bawah batas 50 ms.
 
 ## PR-4: API kegiatan, unggah banyak berkas ke R2, dan autocomplete
 

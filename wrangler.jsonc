@@ -12,7 +12,8 @@
     {
       "binding": "DB",
       "database_name": "skapi-db",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "drizzle"
     }
   ],
   "r2_buckets": [
@@ -20,5 +21,8 @@
       "binding": "PROOFS_BUCKET",
       "bucket_name": "skapi-proofs"
     }
-  ]
+  ],
+  "vars": {
+    "ADMIN_EMAILS": ""
+  }
 }
