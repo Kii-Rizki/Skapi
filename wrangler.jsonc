@@ -25,6 +25,8 @@
   "vars": {
     "ADMIN_EMAILS": "",
     "ADMIN_CONTACT_INFO": "",
-    "STORAGE_PROVIDER": "r2"
+    "STORAGE_PROVIDER": "r2",
+    "SUPABASE_URL": "",
+    "SUPABASE_BUCKET": "skapi-proofs"
   }
 }
