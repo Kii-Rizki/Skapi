@@ -135,15 +135,15 @@ Bagian fondasi awal dan revisi audit di bawah sudah selesai dibangun pada branch
 
 ## PR-6: UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official
 
-- [ ] Bergantung pada: `PR-2`, `PR-4`, `PR-5`
-- [ ] File yang diubah: `src/app/activities/new/page.tsx`, `src/app/activities/bulk/page.tsx`, `src/app/assistant/page.tsx`, `src/components/RubricPicker.tsx`, `src/components/BulkUploadZone.tsx`, `tests/e2e/submit-and-assistant.spec.ts`
-- [ ] Perubahan: membangun form input ramah HP (`375x812`) dengan rantai dropdown resmi (`Kategori` lalu `Tahun Sertifikat`, lalu untuk Pilihan berlanjut ke `Bidang`, `Kegiatan`, `Tingkat`, dan `Partisipasi`, atau lewat kolom cari cepat) dan dukungan lampiran multi-PDF per kegiatan, halaman **Bulk Upload ke Draft** (`/activities/bulk`) untuk mengunggah banyak sertifikat PDF sekaligus menjadi daftar draft yang tinggal dilengkapi satu per satu, serta halaman **Asisten Input ke Official** (`/assistant`) berisi isian siap salin per kolom sesuai urutan `krs.usk.ac.id/skpi`, syarat penandatangan Tabel 2.1, dan checklist `Sudah disetor`.
-- [ ] Hasil yang terlihat: mahasiswa di layar HP dapat mengunggah banyak sertifikat sekaligus menjadi draft, melengkapinya tanpa membaca PDF panduan, dan menyalin setiap kolom ke web resmi kampus.
-- [ ] Verifikasi:
-  - [ ] Unit: tes komponen untuk penyaringan rantai dropdown `RubricPicker` (termasuk dua baris `Ketua` pada Hibah Pengabdian Internasional ID `237` dan `252`) dan validasi PDF maks 1 MB pada `BulkUploadZone`.
-  - [ ] Live: tes Playwright di viewport `375x812` mengunggah 2 PDF di `/activities/bulk` menjadi 2 draft, melengkapi draft pertama dengan `academicTerm`, membuka `/assistant`, menekan tombol salin pada kolom `Nama Kegiatan` dan `Lokasi Kegiatan`, lalu menandai `Sudah disetor` dan memastikan status bertahan setelah reload.
-  - [ ] Perf: ukur Largest Contentful Paint pada `/activities/new` di Chromium headless terhadap preview lokal; gagal jika melebihi 2,5 detik.
-  - [ ] Gerbang review: menunggu review UI dari operator sebelum merge.
+- [x] Bergantung pada: `PR-2`, `PR-4`, `PR-5`
+- [x] File yang diubah: `src/lib/activity-forms.ts`, `src/lib/__tests__/activity-forms.test.ts`, `src/components/RubricPicker.tsx`, `src/components/BulkUploadZone.tsx`, `src/components/AutocompleteTextField.tsx`, `src/components/ActivityNewForm.tsx`, `src/components/BulkDraftWorkspace.tsx`, `src/components/OfficialAssistantClient.tsx`, `src/components/Navbar.tsx`, `src/app/globals.css`, `src/app/activities/new/page.tsx`, `src/app/activities/bulk/page.tsx`, `src/app/assistant/page.tsx`, `tests/e2e/submit-and-assistant.spec.ts`
+- [x] Perubahan: membangun helper klien murni `activity-forms.ts`, `RubricPicker` (rantai dropdown resmi `Kategori`, `Tahun Sertifikat`, `Bidang`, `Kegiatan`, `Tingkat`, `Partisipasi` termasuk membedakan dua baris `Ketua` ID `237` dan `252`, plus cari cepat), `BulkUploadZone` (validasi PDF maks 1 MB), tautan navigasi di `Navbar`, form ramah HP `/activities/new` (autocomplete + multi-PDF), halaman `/activities/bulk` (unggah banyak PDF ke daftar draft lalu lengkapi dengan `academicTerm` dan kirim ke `pending`), dan halaman `/assistant` (kolom salin sesuai urutan `krs.usk.ac.id/skpi`, syarat penandatangan Tabel 2.1, serta checklist `Sudah disetor`).
+- [x] Hasil yang terlihat: mahasiswa di layar HP maupun desktop dapat mengunggah banyak sertifikat sekaligus menjadi draft, melengkapinya tanpa membaca PDF panduan, dan menyalin setiap kolom ke web resmi kampus.
+- [x] Verifikasi:
+  - [x] Unit: `npm test` (7 file, 69 tes lulus, termasuk 7 tes baru di `src/lib/__tests__/activity-forms.test.ts` untuk rantai dropdown `RubricPicker`, dua baris `Ketua` ID `237` dan `252`, validasi PDF batas pas `1.048.576` vs `1.048.577` byte, dan urutan kolom `Daftar-Kolom-SKPI.md`).
+  - [x] Live: `npm run typecheck`, `npm run db:migrate:local`, dan `npm run build:cf` lulus; tes Playwright (`tests/e2e/submit-and-assistant.spec.ts` dan `auth-and-privacy.spec.ts`, 14 lulus dalam 6,9 dtk di viewport `375x812` dan `desktop`) terhadap Wrangler lokal membuktikan unggah 2 PDF jadi 2 draft -> lengkapi draft 1 (ID `252` dan `2026-ganjil`) -> buka `/assistant` -> salin `Nama Kegiatan` dan `Lokasi Kegiatan` ke clipboard -> centang `Sudah disetor` bertahan setelah reload, serta form `/activities/new` menolak PDF > 1 MB dan mengirim multi-PDF.
+  - [x] Perf: pengukuran Largest Contentful Paint pada `/activities/new` di Chromium headless terhadap preview Wrangler lokal mencatat `240 ms` (viewport `375x812`) dan `96 ms` (`desktop`), di bawah batas `2500 ms`.
+  - [ ] Gerbang review: menunggu review fungsional PR-6 dari operator sebelum merge (audit visual menyeluruh tetap di `PR-9`).
 
 ## PR-7: UI Leaderboard, Pelacak SKK Pribadi, dan Lapor Entri
 
