@@ -53,10 +53,11 @@ PR-1 [selesai] (kerangka proyek, OpenNext Cloudflare, dan alat tes)
   ├── PR-2 [selesai] (katalog 310 jalur dan mesin hitung SKK dasar)
   └── PR-3 [selesai] (skema D1 Drizzle, auth, privasi, cap 150 pending, dan prodi)
         └── PR-4 [selesai] (StorageAdapter R2/Supabase, API kegiatan, bulk draft, dan autocomplete) [bergantung PR-2, PR-3]
-              └── PR-5 (UI Landing, Login/Daftar Prodi, Reset Password, dan Pengaturan Privasi) [bergantung PR-3, PR-4]
+              └── PR-5 [selesai fungsional] (UI Landing, Login/Daftar Prodi, Reset Password, dan Pengaturan Privasi) [bergantung PR-3, PR-4]
                     ├── PR-6 (UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official) [bergantung PR-2, PR-4, PR-5]
                     └── PR-7 (UI Leaderboard, Pelacak SKK, dan Lapor Entri) [bergantung PR-2, PR-3, PR-4, PR-5]
                           └── PR-8 (Panel Admin, Reset/Sengketa NPM, dan Checklist Deploy) [bergantung PR-3, PR-4, PR-7]
+                                └── PR-9 (Audit dan Redesain UI Menyeluruh) [bergantung PR-5, PR-6, PR-7, PR-8]
 ```
 
 Pasangan PR yang dapat dikerjakan paralel:
@@ -130,7 +131,7 @@ Bagian fondasi awal dan revisi audit di bawah sudah selesai dibangun pada branch
   - [x] Unit: `npm test` (6 file, 62 tes lulus, termasuk 11 tes baru di `src/lib/__tests__/auth-forms.test.ts` untuk pencarian Prodi, validasi form, pratinjau anonim, dan pemetaan error Indonesia).
   - [x] Live: tes Playwright di viewport `375x812` (`4 passed`, 2,7 dtk) dan `desktop` (`4 passed`, 2,4 dtk) pada Wrangler lokal (`127.0.0.1:8787`) mencakup Landing tanpa overflow horizontal, alur daftar via `/register` -> ubah `Samarkan nama di Leaderboard` di `/settings` -> reload -> keluar -> penolakan NPM duplikat -> login ulang lewat `/login`, serta penolakan token tidak valid di `/reset-password`. Build `npm run build:cf` sukses.
   - [x] Perf: pengukuran Largest Contentful Paint pada `/register` di Chromium headless terhadap preview Wrangler lokal mencatat `84 ms` (mobile `375x812`) dan `76 ms` (desktop), jauh di bawah batas 2,5 detik (`2500 ms`).
-  - [ ] Gerbang review: menunggu review UI dari operator sebelum merge.
+  - [x] Gerbang review: fungsionalitas disetujui operator; audit visual dan redesain menyeluruh dipindahkan ke `PR-9`.
 
 ## PR-6: UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official
 
@@ -167,3 +168,18 @@ Bagian fondasi awal dan revisi audit di bawah sudah selesai dibangun pada branch
   - [ ] Live: tes Playwright login sebagai admin, membuka `/admin/queue`, meninjau berkas PDF dari penyimpanan lokal, menyetujui 1 entri (skor naik ke 100% di `/leaderboard`), menolak 1 entri terlapor, lalu membuat token reset di `/admin/users` dan menggunakannya di `/reset-password`.
   - [ ] Perf: ukur `GET /api/admin/queue` dengan 5.000 entri di D1 lokal (1 warmup + 7 run); gagal jika p95 melebihi 250 ms.
   - [ ] Gerbang review: menunggu review UI dari operator sebelum merge.
+
+## PR-9: Audit dan Redesain UI Menyeluruh
+
+- [ ] Bergantung pada: `PR-5`, `PR-6`, `PR-7`, `PR-8`
+- [ ] File yang diubah: `src/app/globals.css`, `src/app/layout.tsx`, `src/components/*`, dan seluruh halaman di `src/app/**/page.tsx` serta `tests/e2e/*.spec.ts` yang terdampak pembaruan tampilan
+- [ ] Perubahan:
+  1. Melakukan audit menyeluruh antarmuka, salinan teks bahasa Indonesia, navigasi HP (`375x812`) dan desktop, serta hierarki visual pada semua halaman dari PR-5 sampai PR-8 (Landing, Auth/Privasi, Form/Bulk Upload/Asisten, Leaderboard/Dasbor, dan Panel Admin).
+  2. Membangun 2 sampai 3 prototipe arah visual untuk dibandingkan bersama operator sebelum menerapkan satu sistem desain yang seragam di seluruh aplikasi tanpa mengubah kontrak API maupun aturan domain.
+  3. Memperbaiki detail keterbacaan, konsistensi komponen, status umpan balik, serta tampilan kartu dan tabel agar siap rilis publik.
+- [ ] Hasil yang terlihat: seluruh halaman Skapi memiliki identitas visual dan pengalaman pengguna yang konsisten, rapi di HP maupun desktop, serta tetap menjaga seluruh fitur PR-1 sampai PR-8 berjalan utuh.
+- [ ] Verifikasi:
+  - [ ] Unit: `npm test` dan `npm run typecheck` lulus penuh tanpa regresi logika.
+  - [ ] Live: seluruh rangkaian tes Playwright (`tests/e2e/*.spec.ts`) pada viewport `375x812` dan `desktop` lulus terhadap preview Wrangler lokal serta tangkapan layar semua halaman ditinjau ulang.
+  - [ ] Perf: `npm run build:cf` berhasil dan pengukuran Largest Contentful Paint pada halaman utama, `/register`, `/activities/new`, serta `/leaderboard` tetap di bawah `2,5` detik.
+  - [ ] Gerbang review: menunggu review final UI hasil redesain dari operator sebelum merge.
