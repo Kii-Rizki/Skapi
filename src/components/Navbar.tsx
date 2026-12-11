@@ -95,6 +95,24 @@ export function Navbar() {
           {user ? (
             <>
               <Link
+                href="/activities/new"
+                className={`nav-link ${pathname === "/activities/new" ? "nav-link-active" : ""}`}
+              >
+                Catat Kegiatan
+              </Link>
+              <Link
+                href="/activities/bulk"
+                className={`nav-link ${pathname === "/activities/bulk" ? "nav-link-active" : ""}`}
+              >
+                Bulk Upload
+              </Link>
+              <Link
+                href="/assistant"
+                className={`nav-link ${pathname === "/assistant" ? "nav-link-active" : ""}`}
+              >
+                Asisten Official
+              </Link>
+              <Link
                 href="/settings"
                 className={`nav-link ${pathname === "/settings" ? "nav-link-active" : ""}`}
               >
