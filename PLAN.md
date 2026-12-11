@@ -54,7 +54,7 @@ PR-1 [selesai] (kerangka proyek, OpenNext Cloudflare, dan alat tes)
   └── PR-3 [selesai] (skema D1 Drizzle, auth, privasi, cap 150 pending, dan prodi)
         └── PR-4 [selesai] (StorageAdapter R2/Supabase, API kegiatan, bulk draft, dan autocomplete) [bergantung PR-2, PR-3]
               └── PR-5 [selesai fungsional] (UI Landing, Login/Daftar Prodi, Reset Password, dan Pengaturan Privasi) [bergantung PR-3, PR-4]
-                    ├── PR-6 (UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official) [bergantung PR-2, PR-4, PR-5]
+                    ├── PR-6 [selesai fungsional] (UI Form HP, Bulk Upload ke Draft, dan Asisten Input Official) [bergantung PR-2, PR-4, PR-5]
                     └── PR-7 (UI Leaderboard, Pelacak SKK, dan Lapor Entri) [bergantung PR-2, PR-3, PR-4, PR-5]
                           └── PR-8 (Panel Admin, Reset/Sengketa NPM, dan Checklist Deploy) [bergantung PR-3, PR-4, PR-7]
                                 └── PR-9 (Audit dan Redesain UI Menyeluruh) [bergantung PR-5, PR-6, PR-7, PR-8]
@@ -143,7 +143,7 @@ Bagian fondasi awal dan revisi audit di bawah sudah selesai dibangun pada branch
   - [x] Unit: `npm test` (7 file, 69 tes lulus, termasuk 7 tes baru di `src/lib/__tests__/activity-forms.test.ts` untuk rantai dropdown `RubricPicker`, dua baris `Ketua` ID `237` dan `252`, validasi PDF batas pas `1.048.576` vs `1.048.577` byte, dan urutan kolom `Daftar-Kolom-SKPI.md`).
   - [x] Live: `npm run typecheck`, `npm run db:migrate:local`, dan `npm run build:cf` lulus; tes Playwright (`tests/e2e/submit-and-assistant.spec.ts` dan `auth-and-privacy.spec.ts`, 14 lulus dalam 6,9 dtk di viewport `375x812` dan `desktop`) terhadap Wrangler lokal membuktikan unggah 2 PDF jadi 2 draft -> lengkapi draft 1 (ID `252` dan `2026-ganjil`) -> buka `/assistant` -> salin `Nama Kegiatan` dan `Lokasi Kegiatan` ke clipboard -> centang `Sudah disetor` bertahan setelah reload, serta form `/activities/new` menolak PDF > 1 MB dan mengirim multi-PDF.
   - [x] Perf: pengukuran Largest Contentful Paint pada `/activities/new` di Chromium headless terhadap preview Wrangler lokal mencatat `240 ms` (viewport `375x812`) dan `96 ms` (`desktop`), di bawah batas `2500 ms`.
-  - [ ] Gerbang review: menunggu review fungsional PR-6 dari operator sebelum merge (audit visual menyeluruh tetap di `PR-9`).
+  - [x] Gerbang review: fungsionalitas disetujui operator; audit visual dan redesain menyeluruh tetap dijadwalkan di `PR-9`.
 
 ## PR-7: UI Leaderboard, Pelacak SKK Pribadi, dan Lapor Entri
 
